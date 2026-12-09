@@ -1,0 +1,19 @@
+services:
+  console:
+    build: .
+    container_name: personal-working-console
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - DATA_DIR=/app/data
+      # 强烈建议：暴露公网访问前务必设置强登录密码！
+      - CONSOLE_PASSWORD=${CONSOLE_PASSWORD:-}
+      # 强烈建议：设置 32 位以上随机字符串用于签发 Session Cookie
+      - AUTH_SECRET=${AUTH_SECRET:-}
+      # 反向代理信任模式：reverse-proxy (Nginx/Lucky/Synology) | cloudflare | none
+      - TRUST_PROXY=${TRUST_PROXY:-reverse-proxy}
+    volumes:
+      # 持久化 SQLite 数据库文件 (console.db)
+      - ./data:/app/data

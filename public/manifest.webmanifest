@@ -1,0 +1,18 @@
+{
+  "name": "Personal Working Console",
+  "short_name": "Console",
+  "description": "个人工作台 · Todo 进度追踪 · AI Agent (Hermes) 原生连接中枢",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#09090b",
+  "theme_color": "#09090b",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
