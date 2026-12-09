@@ -1,11 +1,15 @@
-FROM node:22-bookworm-slim AS base
+FROM node:22-alpine AS base
 
 # Build dependencies for better-sqlite3 native compilation
 FROM base AS deps
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ && rm -rf /var/lib/apt/lists/*
+ARG ALPINE_MIRROR=""
+ARG NPM_REGISTRY=""
+RUN if [ -n "$ALPINE_MIRROR" ]; then sed -i "s|dl-cdn.alpinelinux.org|$ALPINE_MIRROR|g" /etc/apk/repositories; fi && \
+    apk add --no-cache python3 make g++
 COPY package.json package-lock.json* ./
-RUN npm_config_build_from_source=true npm ci --no-audit --no-fund || npm_config_build_from_source=true npm install --no-audit --no-fund
+RUN if [ -n "$NPM_REGISTRY" ]; then npm config set registry "$NPM_REGISTRY"; fi && \
+    (npm_config_build_from_source=true npm ci --no-audit --no-fund || npm_config_build_from_source=true npm install --no-audit --no-fund)
 
 # Build Next.js standalone output
 FROM base AS builder
