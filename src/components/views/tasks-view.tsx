@@ -620,7 +620,7 @@ export function TasksView({
                         }
                       }}
                       onDragEnd={() => clearDragState()}
-                      className={`group relative flex items-center gap-2.5 px-3 py-2.5 transition hover:bg-[var(--bg-hover)] ${
+                      className={`group relative flex items-start gap-2.5 px-3 py-2.5 transition hover:bg-[var(--bg-hover)] ${
                         isDragging ? "opacity-45" : ""
                       }`}
                     >
@@ -647,7 +647,7 @@ export function TasksView({
                         onPointerMove={handleTouchPointerMove}
                         onPointerUp={handleTouchPointerEnd}
                         onPointerCancel={clearDragState}
-                        className="touch-none cursor-grab rounded p-0.5 text-[var(--text-muted)] opacity-60 transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] group-hover:opacity-100 active:cursor-grabbing"
+                        className="mt-[1px] shrink-0 touch-none cursor-grab rounded p-0.5 text-[var(--text-muted)] opacity-60 transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] group-hover:opacity-100 active:cursor-grabbing"
                       >
                         <GripVertical className="h-3.5 w-3.5" />
                       </button>
@@ -658,7 +658,7 @@ export function TasksView({
                           e.stopPropagation();
                           onToggleTodoDone(todo);
                         }}
-                        className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition ${
+                        className={`mt-[2px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition ${
                           isDone
                             ? "border-emerald-600 bg-emerald-600 text-white"
                             : "border-[var(--border-strong)] hover:border-[var(--text-primary)]"
@@ -670,10 +670,10 @@ export function TasksView({
                       <button
                         type="button"
                         onClick={() => handleSafeSelect(todo)}
-                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                        className="flex min-w-0 flex-1 items-start gap-1.5 text-left"
                       >
                         <span
-                          className={`truncate text-[13px] font-medium ${
+                          className={`min-w-0 text-[13px] leading-snug font-medium break-words ${
                             isDone
                               ? "text-[var(--text-muted)] line-through"
                               : "text-[var(--text-primary)]"
@@ -682,11 +682,11 @@ export function TasksView({
                           {todo.title}
                         </span>
                         {todo.isToday && (
-                          <Sparkles className="h-3 w-3 shrink-0 text-[var(--text-muted)]" />
+                          <Sparkles className="mt-[3px] h-3 w-3 shrink-0 text-[var(--text-muted)]" />
                         )}
                       </button>
 
-                      <div className="flex shrink-0 items-center gap-2">
+                      <div className="flex shrink-0 items-center gap-2 pt-[1px]">
                         <SourceBadge source={todo.source} />
                         {dateTag && (
                           <span
@@ -874,7 +874,7 @@ export function TasksView({
                             )}
 
                             <div className="flex items-start justify-between gap-1.5">
-                              <div className="text-xs font-medium leading-snug text-[var(--text-primary)]">
+                              <div className="min-w-0 text-xs font-medium leading-snug break-words text-[var(--text-primary)]">
                                 {todo.title}
                               </div>
                               <button

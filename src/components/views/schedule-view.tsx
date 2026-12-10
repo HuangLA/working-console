@@ -510,22 +510,24 @@ export function ScheduleView({
                       {overdueTodos.map((item) => (
                         <div
                           key={item.id}
-                          className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs"
+                          className="flex items-start justify-between gap-3 px-3.5 py-2.5 text-xs"
                         >
-                          <div className="flex min-w-0 items-center gap-2.5">
+                          <div className="flex min-w-0 flex-1 items-start gap-2.5">
                             <button
                               onClick={() => onToggleTodoDone(item)}
-                              className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-rose-400/60 hover:border-rose-500"
+                              className="mt-[2px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-rose-400/60 hover:border-rose-500"
                             />
-                            <button
-                              onClick={() => onSelectTodo(item)}
-                              className="truncate font-medium text-[var(--text-primary)] hover:underline"
-                            >
-                              {item.title}
-                            </button>
-                            <span className="font-mono-meta shrink-0 text-[11px] text-rose-500">
-                              {item.dueDate}
-                            </span>
+                            <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                              <button
+                                onClick={() => onSelectTodo(item)}
+                                className="min-w-0 text-left leading-snug font-medium break-words text-[var(--text-primary)] hover:underline"
+                              >
+                                {item.title}
+                              </button>
+                              <span className="font-mono-meta shrink-0 text-[11px] text-rose-500">
+                                {item.dueDate}
+                              </span>
+                            </div>
                           </div>
                           <button
                             onClick={() =>
@@ -1066,16 +1068,16 @@ function ScheduleRow({
 }) {
   const isDone = todo.status === "done";
   return (
-    <div className="flex items-center gap-3 px-3.5 py-2.5 transition hover:bg-[var(--bg-hover)]">
+    <div className="flex items-start gap-3 px-3.5 py-2.5 transition hover:bg-[var(--bg-hover)]">
       {todo.dueTime && (
-        <span className="font-mono-meta w-11 shrink-0 text-[11px] text-[var(--text-muted)]">
+        <span className="font-mono-meta mt-[2px] w-11 shrink-0 text-[11px] text-[var(--text-muted)]">
           {todo.dueTime}
         </span>
       )}
       <button
         type="button"
         onClick={onToggle}
-        className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition ${
+        className={`mt-[2px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition ${
           isDone
             ? "border-emerald-600 bg-emerald-600 text-white"
             : "border-[var(--border-strong)] hover:border-[var(--text-primary)]"
@@ -1087,7 +1089,7 @@ function ScheduleRow({
       <button
         type="button"
         onClick={onSelect}
-        className={`min-w-0 flex-1 truncate text-left text-[13px] font-medium ${
+        className={`min-w-0 flex-1 text-left text-[13px] leading-snug font-medium break-words ${
           isDone
             ? "text-[var(--text-muted)] line-through"
             : "text-[var(--text-primary)]"
@@ -1095,7 +1097,7 @@ function ScheduleRow({
       >
         {todo.title}
       </button>
-      <div className="flex shrink-0 items-center gap-2">
+      <div className="flex shrink-0 items-center gap-2 pt-[1px]">
         <SourceBadge source={todo.source} />
         {project && (
           <span className="hidden items-center gap-1.5 text-[11px] text-[var(--text-muted)] sm:inline-flex">
@@ -1157,11 +1159,11 @@ function GoalCard({
             return (
               <div
                 key={g.id}
-                className="flex items-center gap-2.5 px-3.5 py-2.5 text-xs"
+                className="flex items-start gap-2.5 px-3.5 py-2.5 text-xs"
               >
                 <button
                   onClick={() => onToggleTodoDone(g)}
-                  className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
+                  className={`mt-[2px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${
                     done
                       ? "border-emerald-600 bg-emerald-600 text-white"
                       : "border-[var(--border-strong)]"
@@ -1171,7 +1173,7 @@ function GoalCard({
                 </button>
                 <button
                   onClick={() => onSelectTodo(g)}
-                  className={`min-w-0 flex-1 truncate text-left font-medium ${
+                  className={`min-w-0 flex-1 text-left leading-snug font-medium break-words ${
                     done
                       ? "text-[var(--text-muted)] line-through"
                       : "text-[var(--text-primary)]"

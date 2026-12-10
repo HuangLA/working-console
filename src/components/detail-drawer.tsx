@@ -629,15 +629,15 @@ export function DetailDrawer({
                       {selectedTodo.subtasks.map((sub) => (
                         <div
                           key={sub.id}
-                          className="group flex items-center justify-between px-3 py-2"
+                          className="group flex items-start justify-between px-3 py-2"
                         >
                           <button
                             type="button"
                             onClick={() => handleToggleSubtask(sub.id)}
-                            className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                            className="flex min-w-0 flex-1 items-start gap-2.5 text-left"
                           >
                             <span
-                              className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition ${
+                              className={`mt-[1px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition ${
                                 sub.done
                                   ? "border-emerald-600 bg-emerald-600 text-white"
                                   : "border-[var(--border-strong)]"
@@ -646,7 +646,7 @@ export function DetailDrawer({
                               {sub.done && <Check className="h-2.5 w-2.5" />}
                             </span>
                             <span
-                              className={`truncate text-xs ${
+                              className={`min-w-0 flex-1 text-xs leading-snug break-words ${
                                 sub.done
                                   ? "text-[var(--text-muted)] line-through"
                                   : "text-[var(--text-primary)]"
@@ -658,7 +658,7 @@ export function DetailDrawer({
                           <button
                             type="button"
                             onClick={() => handleRemoveSubtask(sub.id)}
-                            className="ml-2 text-[var(--text-muted)] opacity-0 transition group-hover:opacity-100 hover:text-rose-500"
+                            className="mt-[1px] ml-2 shrink-0 text-[var(--text-muted)] opacity-0 transition group-hover:opacity-100 hover:text-rose-500"
                           >
                             <X className="h-3.5 w-3.5" />
                           </button>
