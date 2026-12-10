@@ -8,6 +8,7 @@ import {
   Calendar,
   Check,
   Clock,
+  Loader2,
   Pin,
   Plus,
   Send,
@@ -64,8 +65,10 @@ interface DetailDrawerProps {
   onAddTodoLog: (
     todoId: string,
     content: string,
-    progress?: number
-  ) => Promise<void>;
+    progress?: number,
+    clientRequestId?: string
+  ) => Promise<boolean>;
+  onDeleteTodoLog: (todoId: string, logId: string) => Promise<void>;
   onDeleteTodo: (id: string) => Promise<void>;
   onUpdateIdea: (
     id: string,
@@ -89,6 +92,7 @@ export function DetailDrawer({
   onClose,
   onUpdateTodo,
   onAddTodoLog,
+  onDeleteTodoLog,
   onDeleteTodo,
   onUpdateIdea,
   onPromoteIdea,
@@ -105,6 +109,12 @@ export function DetailDrawer({
   const [newSubtask, setNewSubtask] = useState("");
   const [logContent, setLogContent] = useState("");
   const [logProgress, setLogProgress] = useState<number>(0);
+  const [submittingLog, setSubmittingLog] = useState(false);
+  const [submittingSubtask, setSubmittingSubtask] = useState(false);
+  const [deletingLogIds, setDeletingLogIds] = useState<Set<string>>(new Set());
+  const submittingLogRef = useRef(false);
+  const submittingSubtaskRef = useRef(false);
+  const pendingLogReqIdRef = useRef<string | null>(null);
   const logInputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -121,6 +131,7 @@ export function DetailDrawer({
       setLogProgress(selectedTodo.progress);
       setLogContent("");
       setNewSubtask("");
+      pendingLogReqIdRef.current = null;
     } else if (selectedIdea) {
       setTitle(selectedIdea.title);
       setNotes(selectedIdea.content);
@@ -129,25 +140,34 @@ export function DetailDrawer({
 
   async function handleAddSubtask(e: React.FormEvent) {
     e.preventDefault();
-    if (!selectedTodo || !newSubtask.trim()) return;
-    const wasDone = selectedTodo.status === "done";
-    const next: Subtask[] = [
-      ...selectedTodo.subtasks,
-      {
-        id: `sub_${Date.now().toString(36)}`,
-        title: newSubtask.trim(),
-        done: false,
-      },
-    ];
-    setNewSubtask("");
-    await onUpdateTodo(selectedTodo.id, { subtasks: next });
-    if (wasDone) {
-      toast(
-        isZh
-          ? "已添加子任务，任务自动回退至「进行中」"
-          : "Subtask added — task moved back to In Progress",
-        "info"
-      );
+    if (!selectedTodo || !newSubtask.trim() || submittingSubtaskRef.current) {
+      return;
+    }
+    submittingSubtaskRef.current = true;
+    setSubmittingSubtask(true);
+    try {
+      const wasDone = selectedTodo.status === "done";
+      const next: Subtask[] = [
+        ...selectedTodo.subtasks,
+        {
+          id: `sub_${Date.now().toString(36)}`,
+          title: newSubtask.trim(),
+          done: false,
+        },
+      ];
+      setNewSubtask("");
+      await onUpdateTodo(selectedTodo.id, { subtasks: next });
+      if (wasDone) {
+        toast(
+          isZh
+            ? "已添加子任务，任务自动回退至「进行中」"
+            : "Subtask added — task moved back to In Progress",
+          "info"
+        );
+      }
+    } finally {
+      submittingSubtaskRef.current = false;
+      setSubmittingSubtask(false);
     }
   }
 
@@ -177,9 +197,43 @@ export function DetailDrawer({
 
   async function handlePostLog(e: React.FormEvent | React.KeyboardEvent) {
     e.preventDefault();
-    if (!selectedTodo || !logContent.trim()) return;
-    await onAddTodoLog(selectedTodo.id, logContent.trim(), logProgress);
-    setLogContent("");
+    if (!selectedTodo || !logContent.trim() || submittingLogRef.current) {
+      return;
+    }
+    submittingLogRef.current = true;
+    setSubmittingLog(true);
+    try {
+      if (!pendingLogReqIdRef.current) {
+        pendingLogReqIdRef.current = `req_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+      }
+      const ok = await onAddTodoLog(
+        selectedTodo.id,
+        logContent.trim(),
+        logProgress,
+        pendingLogReqIdRef.current
+      );
+      if (ok) {
+        setLogContent("");
+        pendingLogReqIdRef.current = null;
+      }
+    } finally {
+      submittingLogRef.current = false;
+      setSubmittingLog(false);
+    }
+  }
+
+  async function handleDeleteLog(logId: string) {
+    if (!selectedTodo || deletingLogIds.has(logId)) return;
+    setDeletingLogIds((prev) => new Set(prev).add(logId));
+    try {
+      await onDeleteTodoLog(selectedTodo.id, logId);
+    } finally {
+      setDeletingLogIds((prev) => {
+        const next = new Set(prev);
+        next.delete(logId);
+        return next;
+      });
+    }
   }
 
   return (
@@ -617,13 +671,14 @@ export function DetailDrawer({
                       >
                         <input
                           value={newSubtask}
+                          disabled={submittingSubtask}
                           onChange={(e) => setNewSubtask(e.target.value)}
                           placeholder={isZh ? "添加子任务..." : "Add subtask..."}
-                          className="flex-1 bg-transparent py-1 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none"
+                          className="flex-1 bg-transparent py-1 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none disabled:opacity-60"
                         />
                         <button
                           type="submit"
-                          disabled={!newSubtask.trim()}
+                          disabled={!newSubtask.trim() || submittingSubtask}
                           className="rounded p-1 text-[var(--text-muted)] transition hover:text-[var(--text-primary)] disabled:opacity-35"
                         >
                           <Plus className="h-3.5 w-3.5" />
@@ -645,7 +700,11 @@ export function DetailDrawer({
                         ref={logInputRef}
                         rows={2}
                         value={logContent}
-                        onChange={(e) => setLogContent(e.target.value)}
+                        disabled={submittingLog}
+                        onChange={(e) => {
+                          pendingLogReqIdRef.current = null;
+                          setLogContent(e.target.value);
+                        }}
                         onKeyDown={(e) => {
                           if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
                             void handlePostLog(e);
@@ -656,7 +715,7 @@ export function DetailDrawer({
                             ? "记录一条最新推进情况（支持多行输入与自动换行）..."
                             : "Log a progress update (supports multiline & auto-wrap)..."
                         }
-                        className="max-h-48 w-full resize-none overflow-y-auto bg-transparent px-3 pt-2.5 pb-1.5 text-xs leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none"
+                        className="max-h-48 w-full resize-none overflow-y-auto bg-transparent px-3 pt-2.5 pb-1.5 text-xs leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none disabled:opacity-60"
                       />
                       <div className="flex items-center justify-between border-t border-[var(--border-hairline)] bg-[var(--bg-elevated)]/60 px-2.5 py-1.5">
                         <span className="font-mono-meta text-[10px] text-[var(--text-muted)]">
@@ -664,11 +723,23 @@ export function DetailDrawer({
                         </span>
                         <button
                           type="submit"
-                          disabled={!logContent.trim()}
+                          disabled={!logContent.trim() || submittingLog}
                           className="btn-primary inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium disabled:opacity-40"
                         >
-                          <Send className="h-3 w-3" />
-                          <span>{isZh ? "记录" : "Log"}</span>
+                          {submittingLog ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <Send className="h-3 w-3" />
+                          )}
+                          <span>
+                            {submittingLog
+                              ? isZh
+                                ? "发送中..."
+                                : "Sending..."
+                              : isZh
+                                ? "记录"
+                                : "Log"}
+                          </span>
                         </button>
                       </div>
                     </form>
@@ -682,8 +753,8 @@ export function DetailDrawer({
                         </p>
                       ) : (
                         selectedTodo.logs?.map((log) => (
-                          <div key={log.id} className="p-3">
-                            <div className="mb-1 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+                          <div key={log.id} className="group p-3">
+                            <div className="mb-1 flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
                               <span className="inline-flex items-center gap-1 font-medium text-[var(--text-secondary)]">
                                 {log.author !== "user" && (
                                   <Bot className="h-3 w-3 text-emerald-500" />
@@ -697,9 +768,21 @@ export function DetailDrawer({
                                   </span>
                                 )}
                               </span>
-                              <span className="font-mono-meta inline-flex items-center gap-1">
-                                {formatDateTime(log.createdAt, locale)}
-                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-mono-meta inline-flex items-center gap-1">
+                                  {formatDateTime(log.createdAt, locale)}
+                                </span>
+                                <button
+                                  type="button"
+                                  aria-label={copy.common.delete}
+                                  disabled={deletingLogIds.has(log.id)}
+                                  onClick={() => handleDeleteLog(log.id)}
+                                  className="rounded p-1 text-[var(--text-muted)] opacity-75 transition hover:bg-rose-500/10 hover:text-rose-500 disabled:opacity-30 md:opacity-0 md:group-hover:opacity-100"
+                                  title={copy.common.delete}
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              </div>
                             </div>
                             <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-[var(--text-primary)]">
                               {log.content}

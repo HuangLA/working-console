@@ -112,6 +112,7 @@ export const addTaskLogSchema = z.object({
   progress: z.number().int().min(0).max(100).optional(),
   status: todoStatusSchema.optional(),
   author: z.string().trim().min(1).max(60).optional(),
+  clientRequestId: z.string().trim().min(1).max(80).optional(),
 });
 
 export const createProjectSchema = z.object({

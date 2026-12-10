@@ -339,16 +339,78 @@ export function ConsoleShell({
   async function handleAddTodoLog(
     todoId: string,
     content: string,
-    progress?: number
-  ) {
-    const res = await fetch(`/api/v1/todos/${todoId}/logs`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content, progress }),
-    });
-    if (res.ok) {
+    progress?: number,
+    clientRequestId?: string
+  ): Promise<boolean> {
+    try {
+      const res = await fetch(`/api/v1/todos/${todoId}/logs`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content, progress, clientRequestId }),
+      });
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        data?: { deduplicated?: boolean };
+      } | null;
+      if (res.ok && json?.ok) {
+        await refreshAll();
+        toast(
+          json.data?.deduplicated
+            ? locale === "zh"
+              ? "该条进度已记录，已忽略重复提交"
+              : "Already logged — duplicate ignored"
+            : locale === "zh"
+              ? "已追加工作进度"
+              : "Worklog added",
+          json.data?.deduplicated ? "info" : "success"
+        );
+        return true;
+      }
+      toast(
+        locale === "zh" ? "记录失败，请稍后重试" : "Failed to save worklog",
+        "error"
+      );
+      return false;
+    } catch {
+      toast(
+        locale === "zh" ? "网络异常，请重试" : "Network error — please retry",
+        "error"
+      );
+      return false;
+    }
+  }
+
+  async function handleDeleteTodoLog(todoId: string, logId: string) {
+    setTodos((prev) =>
+      prev.map((todo) =>
+        todo.id === todoId
+          ? {
+              ...todo,
+              logs: (todo.logs || []).filter((l) => l.id !== logId),
+            }
+          : todo
+      )
+    );
+    try {
+      const res = await fetch(`/api/v1/todos/${todoId}/logs/${logId}`, {
+        method: "DELETE",
+      });
+      if (res.ok) {
+        await refreshAll();
+        toast(locale === "zh" ? "已删除工作日志" : "Worklog deleted", "info");
+      } else {
+        await refreshAll();
+        toast(
+          locale === "zh" ? "删除工作日志失败" : "Failed to delete worklog",
+          "error"
+        );
+      }
+    } catch {
       await refreshAll();
-      toast(locale === "zh" ? "已追加工作进度" : "Worklog added");
+      toast(
+        locale === "zh" ? "删除工作日志失败" : "Failed to delete worklog",
+        "error"
+      );
     }
   }
 
@@ -887,6 +949,7 @@ export function ConsoleShell({
         }}
         onUpdateTodo={handleUpdateTodo}
         onAddTodoLog={handleAddTodoLog}
+        onDeleteTodoLog={handleDeleteTodoLog}
         onDeleteTodo={handleDeleteTodo}
         onUpdateIdea={handleUpdateIdea}
         onPromoteIdea={handlePromoteIdea}

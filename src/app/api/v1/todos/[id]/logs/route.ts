@@ -18,5 +18,5 @@ export async function POST(
 
   const result = addTaskLog(id, parsed.data, guard.auth.actor);
   if (!result) return apiError("Todo not found", 404);
-  return apiOk(result, 201);
+  return apiOk(result, result.deduplicated ? 200 : 201);
 }

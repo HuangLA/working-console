@@ -885,6 +885,26 @@ export function reorderTodos(
   return listTodos({ includeLogs: true });
 }
 
+const LOG_IDEMPOTENCY_TTL_MS = 10 * 60 * 1000;
+const DUPLICATE_LOG_WINDOW_MS = 15_000;
+const recentLogRequests = new Map<
+  string,
+  { todoId: string; logId: string; ts: number }
+>();
+
+function pruneRecentLogRequests(now: number) {
+  for (const [key, entry] of recentLogRequests) {
+    if (now - entry.ts > LOG_IDEMPOTENCY_TTL_MS) {
+      recentLogRequests.delete(key);
+    }
+  }
+  while (recentLogRequests.size > 500) {
+    const firstKey = recentLogRequests.keys().next().value;
+    if (!firstKey) break;
+    recentLogRequests.delete(firstKey);
+  }
+}
+
 export function addTaskLog(
   todoId: string,
   input: {
@@ -892,16 +912,69 @@ export function addTaskLog(
     progress?: number;
     status?: TodoStatus;
     author?: string;
+    clientRequestId?: string;
   },
   actor = "user"
-): { todo: TodoDTO; log: TaskLogDTO } | null {
+): { todo: TodoDTO; log: TaskLogDTO; deduplicated?: boolean } | null {
   const db = getDb();
   const existing = db.select().from(todos).where(eq(todos.id, todoId)).get();
   if (!existing) return null;
 
   const now = Date.now();
-  const logId = genId("log");
+  pruneRecentLogRequests(now);
+
+  const trimmedContent = input.content.trim();
   const resolvedAuthor = input.author || actor;
+
+  // 1. Idempotency key check (handles retries / rapid duplicate clicks)
+  if (input.clientRequestId) {
+    const cacheKey = `${todoId}:${input.clientRequestId}`;
+    const cached = recentLogRequests.get(cacheKey);
+    if (cached) {
+      const cachedRow = db
+        .select()
+        .from(taskLogs)
+        .where(eq(taskLogs.id, cached.logId))
+        .get();
+      if (cachedRow) {
+        return {
+          todo: getTodoById(todoId)!,
+          log: mapLogRow(cachedRow),
+          deduplicated: true,
+        };
+      }
+    }
+  }
+
+  // 2. Short-window exact duplicate guard (prevents accidental multi-submit under lag)
+  const latestRow = db
+    .select()
+    .from(taskLogs)
+    .where(eq(taskLogs.todoId, todoId))
+    .orderBy(desc(taskLogs.createdAt))
+    .limit(1)
+    .get();
+  if (
+    latestRow &&
+    latestRow.content === trimmedContent &&
+    latestRow.author === resolvedAuthor &&
+    now - latestRow.createdAt < DUPLICATE_LOG_WINDOW_MS
+  ) {
+    if (input.clientRequestId) {
+      recentLogRequests.set(`${todoId}:${input.clientRequestId}`, {
+        todoId,
+        logId: latestRow.id,
+        ts: now,
+      });
+    }
+    return {
+      todo: getTodoById(todoId)!,
+      log: mapLogRow(latestRow),
+      deduplicated: true,
+    };
+  }
+
+  const logId = genId("log");
   const nextProgress =
     input.progress !== undefined ? input.progress : existing.progress;
   const nextStatus =
@@ -918,12 +991,20 @@ export function addTaskLog(
     .values({
       id: logId,
       todoId,
-      content: input.content,
+      content: trimmedContent,
       progressSnapshot: nextProgress,
       author: resolvedAuthor,
       createdAt: now,
     })
     .run();
+
+  if (input.clientRequestId) {
+    recentLogRequests.set(`${todoId}:${input.clientRequestId}`, {
+      todoId,
+      logId,
+      ts: now,
+    });
+  }
 
   db.update(todos)
     .set({
@@ -941,14 +1022,30 @@ export function addTaskLog(
     entityType: "todo",
     entityId: todoId,
     entityTitle: existing.title,
-    summary: `${input.content} (${nextProgress}%)`,
+    summary: `${trimmedContent} (${nextProgress}%)`,
   });
 
   const logRow = db.select().from(taskLogs).where(eq(taskLogs.id, logId)).get()!;
   return {
     todo: getTodoById(todoId)!,
     log: mapLogRow(logRow),
+    deduplicated: false,
   };
+}
+
+export function deleteTaskLog(todoId: string, logId: string): TodoDTO | null {
+  const sqlite = getSqlite();
+  const existingTodo = sqlite
+    .prepare("SELECT id FROM todos WHERE id = ?")
+    .get(todoId) as { id: string } | undefined;
+  if (!existingTodo) return null;
+
+  const info = sqlite
+    .prepare("DELETE FROM task_logs WHERE id = ? AND todo_id = ?")
+    .run(logId, todoId);
+  if (info.changes === 0) return null;
+
+  return getTodoById(todoId);
 }
 
 export function deleteTodo(id: string): boolean {
