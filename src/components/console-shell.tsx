@@ -709,7 +709,7 @@ export function ConsoleShell({
       </header>
 
       {/* Main Canvas */}
-      <main className="flex-1 overflow-y-auto px-4 pt-5 pb-28 md:px-10 md:py-8">
+      <main className="flex-1 overflow-y-auto px-4 pt-5 pb-[calc(8.5rem+max(0.65rem,env(safe-area-inset-bottom)))] md:px-10 md:py-8">
         <div className="mx-auto max-w-5xl">
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
@@ -859,7 +859,7 @@ export function ConsoleShell({
           setCaptureMode(activeTab === "inbox" ? "idea" : "todo");
           setCaptureOpen(true);
         }}
-        className="btn-primary fixed right-4 bottom-20 z-30 flex h-11 w-11 items-center justify-center rounded-full shadow-lg transition active:scale-95 md:hidden"
+        className="btn-primary fixed right-[calc(1rem+env(safe-area-inset-right))] bottom-[calc(4.5rem+max(0.65rem,env(safe-area-inset-bottom)))] z-40 flex h-11 w-11 items-center justify-center rounded-full shadow-lg transition active:scale-95 md:hidden"
         aria-label={copy.common.quickCapture}
       >
         <Plus className="h-5 w-5" />
