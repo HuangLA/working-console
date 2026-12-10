@@ -116,6 +116,9 @@ export function DetailDrawer({
   const submittingSubtaskRef = useRef(false);
   const pendingLogReqIdRef = useRef<string | null>(null);
   const logInputRef = useRef<HTMLTextAreaElement>(null);
+  const titleInputRef = useRef<HTMLTextAreaElement>(null);
+  const notesInputRef = useRef<HTMLTextAreaElement>(null);
+  const subtaskInputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     const el = logInputRef.current;
@@ -123,6 +126,44 @@ export function DetailDrawer({
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 192)}px`;
   }, [logContent]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const resizeTitle = () => {
+      const el = titleInputRef.current;
+      if (!el) return;
+      el.style.height = "auto";
+      el.style.height = `${el.scrollHeight}px`;
+    };
+    resizeTitle();
+    const raf = requestAnimationFrame(resizeTitle);
+    window.addEventListener("resize", resizeTitle);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", resizeTitle);
+    };
+  }, [title, isOpen, selectedTodo?.id, selectedIdea?.id]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const resizeNotes = () => {
+      const el = notesInputRef.current;
+      if (!el) return;
+      el.style.height = "auto";
+      el.style.height = `${Math.max(76, Math.min(el.scrollHeight, 320))}px`;
+    };
+    resizeNotes();
+    const raf = requestAnimationFrame(resizeNotes);
+    return () => cancelAnimationFrame(raf);
+  }, [notes, isOpen, selectedTodo?.id, selectedIdea?.id]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const el = subtaskInputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+  }, [newSubtask, isOpen, selectedTodo?.id]);
 
   useEffect(() => {
     if (selectedTodo) {
@@ -138,7 +179,9 @@ export function DetailDrawer({
     }
   }, [selectedTodo, selectedIdea]);
 
-  async function handleAddSubtask(e: React.FormEvent) {
+  async function handleAddSubtask(
+    e: React.FormEvent | React.KeyboardEvent
+  ) {
     e.preventDefault();
     if (!selectedTodo || !newSubtask.trim() || submittingSubtaskRef.current) {
       return;
@@ -295,9 +338,19 @@ export function DetailDrawer({
             {/* Body */}
             <div className="pb-safe flex-1 space-y-5 overflow-y-auto p-5">
               {/* Editable Title */}
-              <input
+              <textarea
+                ref={titleInputRef}
+                rows={1}
                 value={title}
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(e) =>
+                  setTitle(e.target.value.replace(/\r?\n/g, " "))
+                }
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    e.currentTarget.blur();
+                  }
+                }}
                 onBlur={() => {
                   const trimmed = title.trim();
                   if (!trimmed) return;
@@ -307,7 +360,7 @@ export function DetailDrawer({
                     onUpdateIdea(selectedIdea.id, { title: trimmed });
                   }
                 }}
-                className="font-editorial w-full bg-transparent text-2xl font-normal text-[var(--text-primary)] outline-none"
+                className="font-editorial block w-full resize-none overflow-hidden bg-transparent text-2xl leading-snug font-normal break-words text-[var(--text-primary)] outline-none"
               />
 
               {selectedTodo && (
@@ -596,6 +649,7 @@ export function DetailDrawer({
                       {isZh ? "任务详情 / 备注" : "Description / Notes"}
                     </label>
                     <textarea
+                      ref={notesInputRef}
                       rows={3}
                       value={notes}
                       onChange={(e) => setNotes(e.target.value)}
@@ -609,7 +663,7 @@ export function DetailDrawer({
                           ? "添加详细描述或工作背景..."
                           : "Add task details or context..."
                       }
-                      className="w-full resize-none rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-sidebar)] p-2.5 text-xs leading-relaxed text-[var(--text-primary)] outline-none focus:border-[var(--border-strong)]"
+                      className="max-h-80 w-full resize-none overflow-y-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-sidebar)] p-2.5 text-xs leading-relaxed break-words text-[var(--text-primary)] outline-none focus:border-[var(--border-strong)]"
                     />
                   </div>
 
@@ -658,7 +712,7 @@ export function DetailDrawer({
                           <button
                             type="button"
                             onClick={() => handleRemoveSubtask(sub.id)}
-                            className="mt-[1px] ml-2 shrink-0 text-[var(--text-muted)] opacity-0 transition group-hover:opacity-100 hover:text-rose-500"
+                            className="mt-[1px] ml-2 shrink-0 text-[var(--text-muted)] opacity-75 transition hover:text-rose-500 md:opacity-0 md:group-hover:opacity-100"
                           >
                             <X className="h-3.5 w-3.5" />
                           </button>
@@ -667,19 +721,33 @@ export function DetailDrawer({
 
                       <form
                         onSubmit={handleAddSubtask}
-                        className="flex items-center gap-2 px-3 py-1.5"
+                        className="flex items-start gap-2 px-3 py-1.5"
                       >
-                        <input
+                        <textarea
+                          ref={subtaskInputRef}
+                          rows={1}
                           value={newSubtask}
                           disabled={submittingSubtask}
-                          onChange={(e) => setNewSubtask(e.target.value)}
+                          onChange={(e) =>
+                            setNewSubtask(e.target.value.replace(/\r?\n/g, " "))
+                          }
+                          onKeyDown={(e) => {
+                            if (
+                              e.key === "Enter" &&
+                              !e.shiftKey &&
+                              !e.nativeEvent.isComposing
+                            ) {
+                              e.preventDefault();
+                              void handleAddSubtask(e);
+                            }
+                          }}
                           placeholder={isZh ? "添加子任务..." : "Add subtask..."}
-                          className="flex-1 bg-transparent py-1 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none disabled:opacity-60"
+                          className="max-h-30 flex-1 resize-none overflow-y-auto bg-transparent py-1 text-xs leading-snug break-words text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none disabled:opacity-60"
                         />
                         <button
                           type="submit"
                           disabled={!newSubtask.trim() || submittingSubtask}
-                          className="rounded p-1 text-[var(--text-muted)] transition hover:text-[var(--text-primary)] disabled:opacity-35"
+                          className="mt-0.5 shrink-0 rounded p-1 text-[var(--text-muted)] transition hover:text-[var(--text-primary)] disabled:opacity-35"
                         >
                           <Plus className="h-3.5 w-3.5" />
                         </button>
