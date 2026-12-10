@@ -11,6 +11,7 @@ import {
   recordAuthFailure,
 } from "./rate-limit";
 import type { TokenScope } from "@/types/console";
+import { verifyOAuthAccessToken } from "./oauth";
 
 export const SESSION_COOKIE_NAME = "pwc_session";
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
@@ -311,6 +312,30 @@ export async function authenticateRequest(
       .get();
 
     if (!tokenRow) {
+      const oauthMatch = verifyOAuthAccessToken(candidateToken);
+      if (oauthMatch?.ok) {
+        return {
+          authenticated: true,
+          mode: "token",
+          actor: oauthMatch.actor,
+          scope: oauthMatch.scope,
+          tokenId: oauthMatch.tokenId,
+          clientIp,
+        };
+      }
+      if (oauthMatch && !oauthMatch.ok && oauthMatch.expired) {
+        return {
+          authenticated: false,
+          mode: "none",
+          actor: oauthMatch.actor,
+          scope: "read",
+          tokenId: oauthMatch.tokenId,
+          clientIp,
+          errorStatus: 401,
+          errorMessage: "OAuth access token has expired.",
+        };
+      }
+
       recordAuthFailure(clientIp);
       return {
         authenticated: false,
