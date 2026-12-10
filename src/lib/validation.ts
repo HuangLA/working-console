@@ -137,6 +137,19 @@ export const createTokenSchema = z.object({
   expiresInDays: z.number().int().min(1).max(3650).nullable().optional(),
 });
 
+export const reorderTodosSchema = z.object({
+  items: z
+    .array(
+      z.object({
+        id: z.string().min(1).max(64),
+        sortOrder: z.number().int(),
+        status: todoStatusSchema.optional(),
+      })
+    )
+    .min(1)
+    .max(500),
+});
+
 export function apiError(message: string, status = 400, details?: unknown) {
   return NextResponse.json(
     { ok: false, error: message, ...(details ? { details } : {}) },

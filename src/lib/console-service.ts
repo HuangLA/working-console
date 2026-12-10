@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
-import { desc, eq } from "drizzle-orm";
-import { getDb } from "./db";
+import { asc, desc, eq } from "drizzle-orm";
+import { getDb, getSqlite } from "./db";
 import {
   activityFeed,
   agentAuditLogs,
@@ -134,6 +134,7 @@ function mapTodoRow(
     tags: safeJsonArray<string>(row.tags, []),
     subtasks: safeJsonArray<Subtask>(row.subtasks, []),
     source: row.source,
+    sortOrder: row.sortOrder ?? 0,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
     completedAt: row.completedAt ?? null,
@@ -499,7 +500,11 @@ export function listTodos(filters?: {
   includeLogs?: boolean;
 }): TodoDTO[] {
   const db = getDb();
-  const rows = db.select().from(todos).orderBy(desc(todos.updatedAt)).all();
+  const rows = db
+    .select()
+    .from(todos)
+    .orderBy(asc(todos.sortOrder), desc(todos.createdAt))
+    .all();
 
   const logsByTodo = new Map<string, TaskLogDTO[]>();
   if (filters?.includeLogs) {
@@ -599,6 +604,11 @@ export function createTodo(
     dueTime: input.dueTime,
   });
 
+  const minRow = getSqlite()
+    .prepare("SELECT MIN(sort_order) AS min_order FROM todos")
+    .get() as { min_order: number | null } | undefined;
+  const sortOrder = minRow?.min_order != null ? minRow.min_order - 1000 : 1000;
+
   db.insert(todos)
     .values({
       id,
@@ -616,6 +626,7 @@ export function createTodo(
       tags: JSON.stringify(input.tags ?? []),
       subtasks: JSON.stringify(input.subtasks ?? []),
       source,
+      sortOrder,
       createdAt: now,
       updatedAt: now,
       completedAt: status === "done" ? now : null,
@@ -778,6 +789,88 @@ export function updateTodo(
   }
 
   return getTodoById(id);
+}
+
+export function reorderTodos(
+  items: Array<{ id: string; sortOrder: number; status?: TodoStatus }>,
+  actor = "user"
+): TodoDTO[] {
+  const sqlite = getSqlite();
+  const now = Date.now();
+  const selectExisting = sqlite.prepare(
+    "SELECT id, title, status, progress FROM todos WHERE id = ?"
+  );
+  const updateSortOnly = sqlite.prepare(
+    "UPDATE todos SET sort_order = ? WHERE id = ?"
+  );
+  const updateWithStatus = sqlite.prepare(
+    "UPDATE todos SET status = ?, progress = ?, completed_at = ?, sort_order = ?, updated_at = ? WHERE id = ?"
+  );
+
+  const statusChanges: Array<{
+    id: string;
+    title: string;
+    nextStatus: TodoStatus;
+  }> = [];
+
+  const tx = sqlite.transaction(
+    (batch: Array<{ id: string; sortOrder: number; status?: TodoStatus }>) => {
+      for (const item of batch) {
+        const existing = selectExisting.get(item.id) as
+          | {
+              id: string;
+              title: string;
+              status: TodoStatus;
+              progress: number;
+            }
+          | undefined;
+        if (!existing) continue;
+
+        if (item.status !== undefined && item.status !== existing.status) {
+          let nextProgress = existing.progress;
+          if (item.status === "done") {
+            nextProgress = 100;
+          } else if (existing.status === "done" && existing.progress === 100) {
+            nextProgress = 50;
+          }
+          const completedAt = item.status === "done" ? now : null;
+          updateWithStatus.run(
+            item.status,
+            nextProgress,
+            completedAt,
+            item.sortOrder,
+            now,
+            item.id
+          );
+          statusChanges.push({
+            id: existing.id,
+            title: existing.title,
+            nextStatus: item.status,
+          });
+        } else {
+          updateSortOnly.run(item.sortOrder, item.id);
+        }
+      }
+    }
+  );
+
+  tx(items);
+
+  for (const ch of statusChanges) {
+    recordActivity({
+      actor: actor === "web" ? "user" : actor,
+      action: ch.nextStatus === "done" ? "completed_todo" : "updated_todo",
+      entityType: "todo",
+      entityId: ch.id,
+      entityTitle: ch.title,
+      summary:
+        ch.nextStatus === "done"
+          ? "任务已完成"
+          : `状态更新为 ${ch.nextStatus}`,
+    });
+  }
+
+  return listTodos({ includeLogs: true });
 }
 
 export function addTaskLog(

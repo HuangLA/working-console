@@ -113,6 +113,16 @@ export interface CopyBundle {
     empty: string;
     startProgress: string;
     markDone: string;
+    sortLabel: string;
+    sortManual: string;
+    sortCreatedDesc: string;
+    sortCreatedAsc: string;
+    sortDueAsc: string;
+    sortPriorityDesc: string;
+    sortUpdatedDesc: string;
+    switchedToManualToast: string;
+    dragHandleLabel: string;
+    emptyColumn: string;
   };
   projects: {
     title: string;
@@ -288,7 +298,8 @@ const zh: CopyBundle = {
   },
   tasks: {
     title: "任务与进度",
-    subtitle: "支持清单与看板视图平滑切换，点击任意行更新日期、进度与 Worklog",
+    subtitle:
+      "清单支持多维度排序与拖拽排期，5 列看板支持直接拖拽卡片切换状态",
     listMode: "清单",
     boardMode: "看板",
     searchPlaceholder: "搜索任务...",
@@ -298,6 +309,16 @@ const zh: CopyBundle = {
     empty: "没有找到符合条件的任务",
     startProgress: "推进",
     markDone: "完成",
+    sortLabel: "排序方式",
+    sortManual: "手动排序",
+    sortCreatedDesc: "最新创建",
+    sortCreatedAsc: "最早创建",
+    sortDueAsc: "截止日期优先",
+    sortPriorityDesc: "优先级最高",
+    sortUpdatedDesc: "最近更新",
+    switchedToManualToast: "已切换为手动排序",
+    dragHandleLabel: "拖拽排序",
+    emptyColumn: "拖拽任务到此处",
   },
   projects: {
     title: "项目管理",
@@ -488,7 +509,8 @@ const en: CopyBundle = {
   },
   tasks: {
     title: "Tasks",
-    subtitle: "Switch smoothly between List & Board; click any row for dates & worklogs.",
+    subtitle:
+      "Sort or drag to reorder in List mode; drag cards across all 5 status columns in Board mode.",
     listMode: "List",
     boardMode: "Board",
     searchPlaceholder: "Search tasks...",
@@ -498,6 +520,16 @@ const en: CopyBundle = {
     empty: "No matching tasks",
     startProgress: "Start",
     markDone: "Done",
+    sortLabel: "Sort",
+    sortManual: "Manual Order",
+    sortCreatedDesc: "Newest Created",
+    sortCreatedAsc: "Oldest Created",
+    sortDueAsc: "Due Date Soonest",
+    sortPriorityDesc: "Highest Priority",
+    sortUpdatedDesc: "Recently Updated",
+    switchedToManualToast: "Switched to manual order",
+    dragHandleLabel: "Drag to reorder",
+    emptyColumn: "Drop tasks here",
   },
   projects: {
     title: "Projects",

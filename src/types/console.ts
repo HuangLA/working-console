@@ -73,6 +73,7 @@ export interface TodoDTO {
   tags: string[];
   subtasks: Subtask[];
   source: string;
+  sortOrder: number;
   createdAt: number;
   updatedAt: number;
   completedAt: number | null;

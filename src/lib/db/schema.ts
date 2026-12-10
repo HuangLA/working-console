@@ -42,6 +42,7 @@ export const todos = sqliteTable("todos", {
   tags: text("tags").notNull().default("[]"),
   subtasks: text("subtasks").notNull().default("[]"),
   source: text("source").notNull().default("web"),
+  sortOrder: integer("sort_order").notNull().default(0),
   createdAt: integer("created_at").notNull(),
   updatedAt: integer("updated_at").notNull(),
   completedAt: integer("completed_at"),

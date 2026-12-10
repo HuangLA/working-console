@@ -270,6 +270,72 @@ export function ConsoleShell({
     }
   }
 
+  async function handleReorderTodos(
+    items: Array<{ id: string; sortOrder: number; status?: TodoStatus }>,
+    toastMessage?: string
+  ) {
+    if (items.length === 0) return;
+
+    const patchMap = new Map(items.map((item) => [item.id, item]));
+    const now = Date.now();
+    setTodos((prev) =>
+      prev
+        .map((todo) => {
+          const patch = patchMap.get(todo.id);
+          if (!patch) return todo;
+          const nextStatus = patch.status ?? todo.status;
+          let nextProgress = todo.progress;
+          if (patch.status && patch.status !== todo.status) {
+            if (patch.status === "done") {
+              nextProgress = 100;
+            } else if (todo.status === "done" && todo.progress === 100) {
+              nextProgress = 50;
+            }
+          }
+          return {
+            ...todo,
+            sortOrder: patch.sortOrder,
+            status: nextStatus,
+            progress: nextProgress,
+            completedAt:
+              nextStatus === "done" ? todo.completedAt ?? now : null,
+            updatedAt:
+              patch.status && patch.status !== todo.status
+                ? now
+                : todo.updatedAt,
+          };
+        })
+        .sort(
+          (a, b) => a.sortOrder - b.sortOrder || b.createdAt - a.createdAt
+        )
+    );
+
+    try {
+      const res = await fetch("/api/v1/todos/reorder", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items }),
+      });
+      const json = (await res.json().catch(() => null)) as {
+        ok?: boolean;
+        data?: TodoDTO[];
+      } | null;
+      if (res.ok && json?.ok && Array.isArray(json.data)) {
+        setTodos(json.data);
+        if (toastMessage) {
+          toast(toastMessage, "info");
+        }
+        void refreshAll();
+      } else {
+        await refreshAll();
+        toast(locale === "zh" ? "排序保存失败" : "Failed to save order", "error");
+      }
+    } catch {
+      await refreshAll();
+      toast(locale === "zh" ? "排序保存失败" : "Failed to save order", "error");
+    }
+  }
+
   async function handleAddTodoLog(
     todoId: string,
     content: string,
@@ -681,6 +747,7 @@ export function ConsoleShell({
                   onChangeTodoStatus={(id, status) =>
                     handleUpdateTodo(id, { status })
                   }
+                  onReorderTodos={handleReorderTodos}
                   onOpenCaptureTodo={() => {
                     setCaptureMode("todo");
                     setCaptureOpen(true);

@@ -79,6 +79,7 @@ function bootstrapSchema(sqlite: Database.Database): void {
       tags TEXT NOT NULL DEFAULT '[]',
       subtasks TEXT NOT NULL DEFAULT '[]',
       source TEXT NOT NULL DEFAULT 'web',
+      sort_order INTEGER NOT NULL DEFAULT 0,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL,
       completed_at INTEGER
@@ -154,11 +155,37 @@ function bootstrapSchema(sqlite: Database.Database): void {
     "TEXT NOT NULL DEFAULT 'day'"
   );
   ensureColumn(sqlite, "todos", "period_key", "TEXT");
+  ensureColumn(sqlite, "todos", "sort_order", "INTEGER NOT NULL DEFAULT 0");
 
   sqlite.exec(`
     CREATE INDEX IF NOT EXISTS idx_todos_due_date ON todos(due_date);
     CREATE INDEX IF NOT EXISTS idx_todos_period ON todos(period_type, period_key);
+    CREATE INDEX IF NOT EXISTS idx_todos_sort_order ON todos(sort_order ASC, created_at DESC);
   `);
+
+  const sortOrderMigrated = sqlite
+    .prepare("SELECT value FROM app_settings WHERE key = 'migrated_sort_order_v1'")
+    .get() as { value: string } | undefined;
+
+  if (!sortOrderMigrated) {
+    const existingRows = sqlite
+      .prepare("SELECT id FROM todos ORDER BY created_at DESC")
+      .all() as Array<{ id: string }>;
+    const updateStmt = sqlite.prepare(
+      "UPDATE todos SET sort_order = ? WHERE id = ?"
+    );
+    const migrateTx = sqlite.transaction((rows: Array<{ id: string }>) => {
+      rows.forEach((row, idx) => {
+        updateStmt.run((idx + 1) * 1000, row.id);
+      });
+      sqlite
+        .prepare(
+          "INSERT OR REPLACE INTO app_settings (key, value, updated_at) VALUES ('migrated_sort_order_v1', '1', ?)"
+        )
+        .run(Date.now());
+    });
+    migrateTx(existingRows);
+  }
 
   const initialized = sqlite
     .prepare("SELECT value FROM app_settings WHERE key = 'seeded_v1'")
