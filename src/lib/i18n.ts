@@ -27,6 +27,11 @@ export interface CopyBundle {
     themeToggle: string;
     lockConsole: string;
     langToggle: string;
+    pullToRefresh: string;
+    releaseToRefresh: string;
+    refreshing: string;
+    refreshed: string;
+    refreshFailed: string;
   };
   today: {
     title: string;
@@ -221,6 +226,11 @@ const zh: CopyBundle = {
     themeToggle: "切换主题",
     lockConsole: "锁定工作台",
     langToggle: "EN",
+    pullToRefresh: "下拉刷新",
+    releaseToRefresh: "释放立即刷新",
+    refreshing: "正在刷新...",
+    refreshed: "已刷新",
+    refreshFailed: "刷新失败，请重试",
   },
   today: {
     title: "今日聚焦",
@@ -431,6 +441,11 @@ const en: CopyBundle = {
     themeToggle: "Theme",
     lockConsole: "Lock Console",
     langToggle: "中文",
+    pullToRefresh: "Pull to refresh",
+    releaseToRefresh: "Release to refresh",
+    refreshing: "Refreshing...",
+    refreshed: "Updated",
+    refreshFailed: "Refresh failed, please try again",
   },
   today: {
     title: "Today",

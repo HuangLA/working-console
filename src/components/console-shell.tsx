@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   Activity,
@@ -36,6 +36,10 @@ import type {
 import { CommandPalette } from "./command-palette";
 import { DetailDrawer } from "./detail-drawer";
 import { QuickCaptureModal } from "./quick-capture-modal";
+import {
+  PullToRefreshIndicator,
+  usePullToRefresh,
+} from "./ui/pull-to-refresh";
 import { useToast } from "./ui/toast";
 import { ActivityView } from "./views/activity-view";
 import { AgentBridgeView } from "./views/agent-bridge-view";
@@ -73,6 +77,8 @@ export function ConsoleShell({
 
   const [selectedTodoId, setSelectedTodoId] = useState<string | null>(null);
   const [selectedIdeaId, setSelectedIdeaId] = useState<string | null>(null);
+  const [refreshTick, setRefreshTick] = useState(0);
+  const mainRef = useRef<HTMLElement | null>(null);
   const [scheduleJump, setScheduleJump] = useState<{
     mode: "day" | "month" | "year";
     date: string;
@@ -83,6 +89,7 @@ export function ConsoleShell({
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+    mainRef.current?.scrollTo({ top: 0 });
   }, [activeTab]);
 
   useEffect(() => {
@@ -133,24 +140,60 @@ export function ConsoleShell({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [paletteOpen, captureOpen, activeTab]);
 
-  const refreshAll = useCallback(async () => {
-    const [pRes, iRes, tRes, aRes] = await Promise.all([
-      fetch("/api/v1/projects"),
-      fetch("/api/v1/ideas"),
-      fetch("/api/v1/todos"),
-      fetch("/api/v1/activity"),
-    ]);
-    const [pJson, iJson, tJson, aJson] = await Promise.all([
-      pRes.json(),
-      iRes.json(),
-      tRes.json(),
-      aRes.json(),
-    ]);
-    if (pJson.ok) setProjects(pJson.data);
-    if (iJson.ok) setIdeas(iJson.data);
-    if (tJson.ok) setTodos(tJson.data);
-    if (aJson.ok) setActivity(aJson.data);
-  }, []);
+  const refreshAll = useCallback(async (): Promise<boolean> => {
+    try {
+      const [pRes, iRes, tRes, aRes] = await Promise.all([
+        fetch("/api/v1/projects", { cache: "no-store" }),
+        fetch("/api/v1/ideas", { cache: "no-store" }),
+        fetch("/api/v1/todos", { cache: "no-store" }),
+        fetch("/api/v1/activity", { cache: "no-store" }),
+      ]);
+
+      if (
+        [pRes, iRes, tRes, aRes].some((res) => res.status === 401)
+      ) {
+        window.location.href = "/login";
+        return false;
+      }
+
+      if ([pRes, iRes, tRes, aRes].some((res) => !res.ok)) {
+        toast(copy.common.refreshFailed, "error");
+        return false;
+      }
+
+      const [pJson, iJson, tJson, aJson] = await Promise.all([
+        pRes.json(),
+        iRes.json(),
+        tRes.json(),
+        aRes.json(),
+      ]);
+
+      if (!pJson.ok || !iJson.ok || !tJson.ok || !aJson.ok) {
+        toast(copy.common.refreshFailed, "error");
+        return false;
+      }
+
+      setProjects(pJson.data);
+      setIdeas(iJson.data);
+      setTodos(tJson.data);
+      setActivity(aJson.data);
+      setRefreshTick((n) => n + 1);
+      return true;
+    } catch {
+      toast(copy.common.refreshFailed, "error");
+      return false;
+    }
+  }, [copy.common.refreshFailed, toast]);
+
+  const ptr = usePullToRefresh({
+    containerRef: mainRef,
+    disabled:
+      paletteOpen ||
+      captureOpen ||
+      Boolean(selectedTodoId) ||
+      Boolean(selectedIdeaId),
+    onRefresh: refreshAll,
+  });
 
   async function handleCreateIdea(input: {
     title: string;
@@ -709,7 +752,11 @@ export function ConsoleShell({
       </header>
 
       {/* Main Canvas */}
-      <main className="flex-1 overflow-y-auto px-4 pt-5 pb-[calc(8.5rem+max(0.65rem,env(safe-area-inset-bottom)))] md:px-10 md:py-8">
+      <main
+        ref={mainRef}
+        className="flex-1 overflow-y-auto px-4 pt-5 pb-[calc(8.5rem+max(0.65rem,env(safe-area-inset-bottom)))] md:px-10 md:py-8"
+      >
+        <PullToRefreshIndicator {...ptr} copy={copy} />
         <div className="mx-auto max-w-5xl">
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
@@ -845,6 +892,7 @@ export function ConsoleShell({
                   locale={locale}
                   authEnabled={authEnabled}
                   passwordManagedByEnv={initialData.passwordManagedByEnv}
+                  refreshTick={refreshTick}
                   onAuthConfigChanged={setAuthEnabled}
                 />
               )}

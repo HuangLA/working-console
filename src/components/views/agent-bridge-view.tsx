@@ -36,6 +36,7 @@ interface AgentBridgeViewProps {
   locale: Locale;
   authEnabled: boolean;
   passwordManagedByEnv: boolean;
+  refreshTick?: number;
   onAuthConfigChanged: (nextEnabled: boolean) => void;
 }
 
@@ -44,6 +45,7 @@ export function AgentBridgeView({
   locale,
   authEnabled,
   passwordManagedByEnv,
+  refreshTick,
   onAuthConfigChanged,
 }: AgentBridgeViewProps) {
   const { toast } = useToast();
@@ -78,8 +80,15 @@ export function AgentBridgeView({
     fetchAuditLogs();
   }, []);
 
+  useEffect(() => {
+    if (refreshTick && refreshTick > 0) {
+      fetchTokens();
+      fetchAuditLogs();
+    }
+  }, [refreshTick]);
+
   async function fetchTokens() {
-    const res = await fetch("/api/v1/tokens");
+    const res = await fetch("/api/v1/tokens", { cache: "no-store" });
     const json = (await res.json()) as { ok?: boolean; data?: ApiTokenDTO[] };
     if (json.ok && json.data) {
       setTokens(json.data);
@@ -87,7 +96,7 @@ export function AgentBridgeView({
   }
 
   async function fetchAuditLogs() {
-    const res = await fetch("/api/v1/audit");
+    const res = await fetch("/api/v1/audit", { cache: "no-store" });
     const json = (await res.json()) as {
       ok?: boolean;
       data?: AgentAuditLogDTO[];

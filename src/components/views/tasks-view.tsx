@@ -633,6 +633,7 @@ export function TasksView({
 
                       <button
                         type="button"
+                        data-ptr-ignore="true"
                         aria-label={t.dragHandleLabel}
                         onClick={(e) => e.stopPropagation()}
                         onPointerDown={(e) => {
@@ -878,6 +879,7 @@ export function TasksView({
                               </div>
                               <button
                                 type="button"
+                                data-ptr-ignore="true"
                                 aria-label={t.dragHandleLabel}
                                 onClick={(e) => e.stopPropagation()}
                                 onPointerDown={(e) => {
