@@ -36,6 +36,7 @@ import {
   updateTodoSchema,
 } from "./validation";
 import type { TokenScope } from "@/types/console";
+import { MCP_READ_ONLY_TOOL_NAMES } from "./mcp-catalog";
 
 export interface JsonRpcRequest {
   jsonrpc?: string;
@@ -44,14 +45,7 @@ export interface JsonRpcRequest {
   params?: Record<string, unknown>;
 }
 
-const READ_ONLY_TOOLS = new Set([
-  "get_console_context",
-  "get_schedule",
-  "list_ideas",
-  "list_todos",
-  "get_todo",
-  "list_projects",
-]);
+const READ_ONLY_TOOLS = new Set<string>(MCP_READ_ONLY_TOOL_NAMES);
 
 const idArgSchema = z.object({
   id: z.string().trim().min(1).max(80),

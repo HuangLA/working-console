@@ -1,4 +1,5 @@
 import type { Locale, TodoPriority, TodoStatus } from "@/types/console";
+import { MCP_TOOL_COUNT } from "./mcp-catalog";
 
 export interface CopyBundle {
   appName: string;
@@ -233,7 +234,7 @@ const zh: CopyBundle = {
     pendingIdeas: "待处理灵感",
     promoteHint: "收件箱",
     activeProjectsAgent: "活跃项目",
-    mcpReady: "11 个 MCP 工具就绪",
+    mcpReady: `${MCP_TOOL_COUNT} 个 MCP 工具就绪`,
     focusHeading: "今日待办",
     overdueHeading: "已逾期任务",
     moveToToday: "顺延至今天",
@@ -372,7 +373,7 @@ const zh: CopyBundle = {
     tabPrompt: "Agent 提示词",
     copyConfig: "复制",
     toolsHint:
-      "内置 11 个 MCP 工具：get_console_context, get_schedule, add_idea, promote_idea_to_todo, add_todo, update_todo, log_task_progress 等",
+      `内置 ${MCP_TOOL_COUNT} 个 MCP 工具（支持子任务、完整增删改、排序与 OAuth 2.1）`,
     testBtn: "测试 /api/v1/context",
     testingBtn: "请求中...",
     securityHeading: "Web 控制台密码保护",
@@ -443,7 +444,7 @@ const en: CopyBundle = {
     pendingIdeas: "Inbox Ideas",
     promoteHint: "Unprocessed",
     activeProjectsAgent: "Projects",
-    mcpReady: "11 MCP Tools Ready",
+    mcpReady: `${MCP_TOOL_COUNT} MCP Tools Ready`,
     focusHeading: "Today's Tasks",
     overdueHeading: "Overdue",
     moveToToday: "Move to Today",
@@ -584,7 +585,7 @@ const en: CopyBundle = {
     tabPrompt: "Agent Prompt",
     copyConfig: "Copy",
     toolsHint:
-      "11 built-in MCP tools: get_console_context, get_schedule, add_idea, promote_idea_to_todo, add_todo, update_todo, log_task_progress, etc.",
+      `${MCP_TOOL_COUNT} built-in MCP tools (subtasks, full CRUD, reorder & OAuth 2.1)`,
     testBtn: "Test /api/v1/context",
     testingBtn: "Testing...",
     securityHeading: "Web Console Passcode",

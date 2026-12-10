@@ -81,8 +81,9 @@ docker compose up -d --build
 }
 ```
 
-### 内置 MCP 工具列表（11 个）
-- `get_console_context` / `get_schedule`：获取今日聚焦、年月日日程、进行中任务、收件箱灵感与活跃项目概览
-- `add_idea` / `list_ideas` / `promote_idea_to_todo`
-- `add_todo` / `list_todos` / `update_todo` / `log_task_progress`
-- `list_projects` / `create_project`
+### 标准 OAuth 2.1 与内置 MCP 工具列表（19 个）
+- 支持标准 MCP OAuth 2.1（`/.well-known/oauth-protected-resource`、`/.well-known/oauth-authorization-server`、DCR `/api/oauth/register` 与 PKCE `S256` 授权码流程），可直接用于 Gemini 等支持 OAuth 的远程 MCP 客户端，同时兼容 Bearer API Token。
+- **上下文与日程**：`get_console_context` / `get_schedule`
+- **灵感管理**：`add_idea` / `list_ideas` / `update_idea` / `delete_idea` / `promote_idea_to_todo`
+- **任务、子任务与日志**：`add_todo` / `list_todos` / `get_todo` / `update_todo`（支持 `subtasks` 子任务、`tags`、`projectId` 等完整字段）/ `reorder_todos` / `delete_todo` / `log_task_progress` / `delete_task_log`
+- **项目管理**：`list_projects` / `create_project` / `update_project` / `delete_project`

@@ -6,6 +6,7 @@ import {
   Activity,
   Bot,
   Check,
+  ChevronDown,
   Copy,
   KeyRound,
   Lock,
@@ -16,6 +17,11 @@ import {
   Trash2,
 } from "lucide-react";
 import type { CopyBundle } from "@/lib/i18n";
+import {
+  MCP_READ_ONLY_TOOL_NAMES,
+  MCP_TOOL_COUNT,
+  MCP_TOOL_NAMES,
+} from "@/lib/mcp-catalog";
 import { formatDateTime } from "@/lib/utils";
 import type {
   AgentAuditLogDTO,
@@ -56,6 +62,7 @@ export function AgentBridgeView({
     "http_mcp" | "stdio_mcp" | "rest_api" | "agent_prompt"
   >("http_mcp");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [showToolsList, setShowToolsList] = useState(false);
   const [testOutput, setTestOutput] = useState<string>("");
   const [testing, setTesting] = useState(false);
 
@@ -258,12 +265,12 @@ curl -s -X POST "${origin}/api/v1/ideas" \\
   -H "Content-Type: application/json" \\
   -d '{"title": "Idea title", "content": "Notes...", "tags": ["agent"]}'`;
 
-  const agentPromptSnippet = `你可以连接我的 Personal Working Console（地址: ${origin}，Bearer Token: ${displayToken}）。
-- 获取全局概览与今日上下文：调用 MCP 工具 get_console_context 或 GET ${origin}/api/v1/context
-- 记录灵感：调用 add_idea 或 POST ${origin}/api/v1/ideas
-- 查看今日与年月日日程：调用 get_schedule(mode="day|month|year") 或 GET ${origin}/api/v1/schedule
-- 添加任务/月目标/年规划：调用 add_todo(title, dueDate="YYYY-MM-DD", dueTime="HH:mm", periodType="day|month|year")
-- 追加进度日志：调用 log_task_progress(todoId, content, progress)`;
+  const agentPromptSnippet = `你可以连接我的 Personal Working Console（地址: ${origin}，MCP: ${origin}/api/mcp，支持标准 OAuth 2.1 或 Bearer Token: ${displayToken}）。
+- 获取全局概览与今日上下文：调用 get_console_context 或 GET ${origin}/api/v1/context
+- 记录与管理灵感：调用 add_idea / list_ideas / update_idea / promote_idea_to_todo / delete_idea
+- 查看年月日日程：调用 get_schedule(mode="day|month|year") 或 GET ${origin}/api/v1/schedule
+- 任务与子任务管理：调用 add_todo / get_todo / update_todo（支持 subtasks 子任务数组、tags、projectId、状态与进度） / reorder_todos / delete_todo
+- 进度日志与项目：调用 log_task_progress / delete_task_log / list_projects / create_project / update_project / delete_project`;
 
   const activeSnippet =
     snippetTab === "http_mcp"
@@ -486,9 +493,27 @@ curl -s -X POST "${origin}/api/v1/ideas" \\
         </div>
 
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs text-[var(--text-muted)]">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-muted)]">
             <Terminal className="h-3.5 w-3.5 shrink-0" />
             <span>{t.toolsHint}</span>
+            <button
+              type="button"
+              onClick={() => setShowToolsList((v) => !v)}
+              className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-sidebar)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] transition hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+            >
+              <span>
+                {locale === "zh"
+                  ? showToolsList
+                    ? `收起工具列表`
+                    : `查看全部 ${MCP_TOOL_COUNT} 个工具`
+                  : showToolsList
+                    ? `Hide tool list`
+                    : `Show all ${MCP_TOOL_COUNT} tools`}
+              </span>
+              <ChevronDown
+                className={`h-3 w-3 transition-transform ${showToolsList ? "rotate-180" : ""}`}
+              />
+            </button>
           </div>
           <button
             onClick={handleTestApi}
@@ -499,6 +524,33 @@ curl -s -X POST "${origin}/api/v1/ideas" \\
             {testing ? t.testingBtn : t.testBtn}
           </button>
         </div>
+
+        {showToolsList && (
+          <div className="mt-3 grid grid-cols-1 gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-sidebar)] p-3 sm:grid-cols-2 lg:grid-cols-3">
+            {MCP_TOOL_NAMES.map((name) => {
+              const isReadOnly = MCP_READ_ONLY_TOOL_NAMES.includes(name);
+              return (
+                <div
+                  key={name}
+                  className="flex items-center justify-between gap-2 rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-1.5"
+                >
+                  <code className="font-mono-meta truncate text-[11px] text-[var(--text-primary)]">
+                    {name}
+                  </code>
+                  <span
+                    className={`font-mono-meta shrink-0 rounded px-1.5 py-0.5 text-[9px] font-semibold ${
+                      isReadOnly
+                        ? "bg-sky-500/10 text-sky-600 dark:text-sky-400"
+                        : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                    }`}
+                  >
+                    {isReadOnly ? "READ" : "WRITE"}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         {testOutput && (
           <pre className="font-mono-meta mt-3 max-h-52 overflow-auto rounded-md bg-zinc-950 p-3 text-[11px] text-emerald-300">
