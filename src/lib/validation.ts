@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import { z } from "zod";
 import { NextResponse } from "next/server";
 
@@ -41,10 +42,24 @@ const optionalPeriodKeySchema = z
   .nullable()
   .optional();
 
+const optionalProjectIdSchema = z
+  .string()
+  .trim()
+  .max(80)
+  .transform((v) => (v === "" ? null : v))
+  .nullable()
+  .optional();
+
 export const subtaskSchema = z.object({
-  id: z.string().min(1),
-  title: z.string().min(1).max(300),
-  done: z.boolean(),
+  id: z
+    .string()
+    .trim()
+    .min(1)
+    .max(80)
+    .optional()
+    .transform((v) => v || `sub_${crypto.randomBytes(4).toString("hex")}`),
+  title: z.string().trim().min(1).max(300),
+  done: z.boolean().optional().default(false),
 });
 
 export const createIdeaSchema = z.object({
@@ -64,7 +79,7 @@ export const updateIdeaSchema = z.object({
 });
 
 export const promoteIdeaSchema = z.object({
-  projectId: z.string().nullable().optional(),
+  projectId: optionalProjectIdSchema,
   priority: todoPrioritySchema.optional().default("medium"),
   status: todoStatusSchema.optional().default("todo"),
   isToday: z.boolean().optional().default(true),
@@ -78,7 +93,7 @@ export const createTodoSchema = z.object({
   status: todoStatusSchema.optional().default("todo"),
   priority: todoPrioritySchema.optional().default("medium"),
   progress: z.number().int().min(0).max(100).optional(),
-  projectId: z.string().nullable().optional().default(null),
+  projectId: optionalProjectIdSchema.default(null),
   dueDate: optionalDateSchema.default(null),
   dueTime: optionalTimeSchema.default(null),
   periodType: todoPeriodTypeSchema.optional().default("day"),
@@ -95,7 +110,7 @@ export const updateTodoSchema = z.object({
   status: todoStatusSchema.optional(),
   priority: todoPrioritySchema.optional(),
   progress: z.number().int().min(0).max(100).optional(),
-  projectId: z.string().nullable().optional(),
+  projectId: optionalProjectIdSchema,
   dueDate: optionalDateSchema,
   dueTime: optionalTimeSchema,
   periodType: todoPeriodTypeSchema.optional(),

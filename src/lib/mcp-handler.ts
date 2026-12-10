@@ -4,12 +4,20 @@ import {
   createIdea,
   createProject,
   createTodo,
+  deleteIdea,
+  deleteProject,
+  deleteTaskLog,
+  deleteTodo,
   getAgentContextSummary,
   getSchedule,
+  getTodoById,
   listIdeas,
   listProjects,
   listTodos,
   promoteIdeaToTodo,
+  reorderTodos,
+  updateIdea,
+  updateProject,
   updateTodo,
 } from "./console-service";
 import {
@@ -19,9 +27,12 @@ import {
   createTodoSchema,
   ideaStatusSchema,
   promoteIdeaSchema,
+  reorderTodosSchema,
   todoPeriodTypeSchema,
   todoPrioritySchema,
   todoStatusSchema,
+  updateIdeaSchema,
+  updateProjectSchema,
   updateTodoSchema,
 } from "./validation";
 import type { TokenScope } from "@/types/console";
@@ -38,13 +49,27 @@ const READ_ONLY_TOOLS = new Set([
   "get_schedule",
   "list_ideas",
   "list_todos",
+  "get_todo",
   "list_projects",
 ]);
+
+const idArgSchema = z.object({
+  id: z.string().trim().min(1).max(80),
+});
+
+const deleteTaskLogArgsSchema = z.object({
+  todoId: z.string().trim().min(1).max(80),
+  logId: z.string().trim().min(1).max(80),
+});
 
 const listIdeasArgsSchema = z.object({
   status: ideaStatusSchema.optional(),
   tag: z.string().trim().max(60).optional(),
   query: z.string().trim().max(200).optional(),
+});
+
+const updateIdeaArgsSchema = updateIdeaSchema.extend({
+  id: z.string().trim().min(1).max(80),
 });
 
 const listTodosArgsSchema = z.object({
@@ -74,6 +99,35 @@ const updateTodoArgsSchema = updateTodoSchema.extend({
 const logProgressArgsSchema = addTaskLogSchema.extend({
   todoId: z.string().trim().min(1).max(80),
 });
+
+const updateProjectArgsSchema = updateProjectSchema.extend({
+  id: z.string().trim().min(1).max(80),
+});
+
+// Strict single-type JSON Schema compatible with Gemini / OpenAI / Anthropic / Hermes MCP clients
+const SUBTASKS_SCHEMA = {
+  type: "array",
+  description:
+    "Array of subtasks. Each item requires 'title'; 'id' (auto-generated if omitted) and 'done' (defaults to false) are optional. On update_todo, pass the full desired subtasks array (preserving existing items you want to keep).",
+  items: {
+    type: "object",
+    properties: {
+      id: {
+        type: "string",
+        description: "Existing subtask ID; omit when adding a new subtask",
+      },
+      title: {
+        type: "string",
+        description: "Subtask title",
+      },
+      done: {
+        type: "boolean",
+        description: "Whether the subtask is completed (defaults to false)",
+      },
+    },
+    required: ["title"],
+  },
+};
 
 export const MCP_TOOLS = [
   {
@@ -125,7 +179,7 @@ export const MCP_TOOLS = [
         pinned: { type: "boolean", description: "Pin to top of inbox" },
         source: {
           type: "string",
-          description: "Agent source label, e.g. 'claude', 'cursor', 'agent'",
+          description: "Agent source label, e.g. 'gemini', 'claude', 'agent'",
         },
       },
       required: ["title"],
@@ -147,6 +201,37 @@ export const MCP_TOOLS = [
     },
   },
   {
+    name: "update_idea",
+    description:
+      "Update an existing idea's title, markdown content, tags, status, or pinned flag.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Idea ID" },
+        title: { type: "string" },
+        content: { type: "string" },
+        tags: { type: "array", items: { type: "string" } },
+        status: {
+          type: "string",
+          enum: ["inbox", "promoted", "archived"],
+        },
+        pinned: { type: "boolean" },
+      },
+      required: ["id"],
+    },
+  },
+  {
+    name: "delete_idea",
+    description: "Delete an idea by ID.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Idea ID" },
+      },
+      required: ["id"],
+    },
+  },
+  {
     name: "promote_idea_to_todo",
     description: "Promote an existing Idea into an actionable Todo task.",
     inputSchema: {
@@ -157,15 +242,25 @@ export const MCP_TOOLS = [
           type: "string",
           enum: ["urgent", "high", "medium", "low"],
         },
+        status: {
+          type: "string",
+          enum: ["backlog", "todo", "in_progress", "blocked", "done"],
+        },
         isToday: { type: "boolean" },
-        projectId: { type: "string" },
+        projectId: {
+          type: "string",
+          description: "Optional project ID; pass '' to leave unassigned",
+        },
+        dueDate: { type: "string", description: "Optional YYYY-MM-DD" },
+        dueTime: { type: "string", description: "Optional HH:mm" },
       },
       required: ["ideaId"],
     },
   },
   {
     name: "add_todo",
-    description: "Create a new Todo / task in the Personal Working Console.",
+    description:
+      "Create a new Todo / task in the Personal Working Console, optionally including subtasks and progress.",
     inputSchema: {
       type: "object",
       properties: {
@@ -179,11 +274,21 @@ export const MCP_TOOLS = [
           type: "string",
           enum: ["urgent", "high", "medium", "low"],
         },
+        progress: {
+          type: "integer",
+          minimum: 0,
+          maximum: 100,
+          description:
+            "Optional initial progress percentage (0-100); auto-computed from subtasks when omitted",
+        },
         isToday: {
           type: "boolean",
           description: "Mark as part of Today's Focus",
         },
-        projectId: { type: "string" },
+        projectId: {
+          type: "string",
+          description: "Optional project ID",
+        },
         dueDate: { type: "string", description: "YYYY-MM-DD" },
         dueTime: { type: "string", description: "Optional HH:mm" },
         periodType: {
@@ -196,6 +301,7 @@ export const MCP_TOOLS = [
           description: "YYYY-MM-DD, YYYY-MM, or YYYY",
         },
         tags: { type: "array", items: { type: "string" } },
+        subtasks: SUBTASKS_SCHEMA,
         source: { type: "string" },
       },
       required: ["title"],
@@ -203,7 +309,8 @@ export const MCP_TOOLS = [
   },
   {
     name: "list_todos",
-    description: "List or filter todos and tasks with their progress and dates.",
+    description:
+      "List or filter todos and tasks with their subtasks, progress, worklogs, and dates.",
     inputSchema: {
       type: "object",
       properties: {
@@ -225,14 +332,27 @@ export const MCP_TOOLS = [
     },
   },
   {
+    name: "get_todo",
+    description:
+      "Fetch a single Todo by ID, including all subtasks and progress worklogs.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Todo ID" },
+      },
+      required: ["id"],
+    },
+  },
+  {
     name: "update_todo",
     description:
-      "Update a todo's status, progress percentage (0-100), priority, date/time/period, or today flag, optionally appending a worklog note.",
+      "Update a todo's title, description, status, progress percentage (0-100), priority, project, tags, subtasks, date/time/period, or today flag, optionally appending a worklog note. Adding incomplete subtasks to a completed task automatically reverts status to in_progress.",
     inputSchema: {
       type: "object",
       properties: {
         id: { type: "string" },
         title: { type: "string" },
+        description: { type: "string" },
         status: {
           type: "string",
           enum: ["backlog", "todo", "in_progress", "blocked", "done"],
@@ -241,14 +361,70 @@ export const MCP_TOOLS = [
           type: "string",
           enum: ["urgent", "high", "medium", "low"],
         },
-        progress: { type: "number", minimum: 0, maximum: 100 },
-        dueDate: { type: "string" },
-        dueTime: { type: "string" },
+        progress: { type: "integer", minimum: 0, maximum: 100 },
+        projectId: {
+          type: "string",
+          description: "Project ID; pass '' (empty string) to clear",
+        },
+        dueDate: {
+          type: "string",
+          description: "YYYY-MM-DD; pass '' (empty string) to clear",
+        },
+        dueTime: {
+          type: "string",
+          description: "HH:mm; pass '' (empty string) to clear",
+        },
         periodType: { type: "string", enum: ["day", "month", "year"] },
-        periodKey: { type: "string" },
+        periodKey: {
+          type: "string",
+          description: "YYYY-MM-DD, YYYY-MM, or YYYY; pass '' to clear",
+        },
         isToday: { type: "boolean" },
+        tags: { type: "array", items: { type: "string" } },
+        subtasks: SUBTASKS_SCHEMA,
         logNote: { type: "string" },
         source: { type: "string" },
+      },
+      required: ["id"],
+    },
+  },
+  {
+    name: "reorder_todos",
+    description:
+      "Batch reorder todos and optionally change their Kanban status in one call.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        items: {
+          type: "array",
+          description: "Ordered list of todo items with sortOrder",
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string", description: "Todo ID" },
+              sortOrder: {
+                type: "integer",
+                description: "Ascending display sort order (e.g. 1000, 2000)",
+              },
+              status: {
+                type: "string",
+                enum: ["backlog", "todo", "in_progress", "blocked", "done"],
+              },
+            },
+            required: ["id", "sortOrder"],
+          },
+        },
+      },
+      required: ["items"],
+    },
+  },
+  {
+    name: "delete_todo",
+    description: "Delete a todo by ID.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Todo ID" },
       },
       required: ["id"],
     },
@@ -262,13 +438,29 @@ export const MCP_TOOLS = [
       properties: {
         todoId: { type: "string" },
         content: { type: "string", description: "What progress was made" },
-        progress: { type: "number", minimum: 0, maximum: 100 },
+        progress: { type: "integer", minimum: 0, maximum: 100 },
         status: {
           type: "string",
           enum: ["backlog", "todo", "in_progress", "blocked", "done"],
         },
+        clientRequestId: {
+          type: "string",
+          description: "Optional idempotency key to prevent duplicate logs",
+        },
       },
       required: ["todoId", "content"],
+    },
+  },
+  {
+    name: "delete_task_log",
+    description: "Delete a specific worklog entry from a todo.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        todoId: { type: "string", description: "Todo ID" },
+        logId: { type: "string", description: "Task log entry ID" },
+      },
+      required: ["todoId", "logId"],
     },
   },
   {
@@ -288,8 +480,38 @@ export const MCP_TOOLS = [
         name: { type: "string" },
         description: { type: "string" },
         color: { type: "string" },
+        icon: { type: "string" },
       },
       required: ["name"],
+    },
+  },
+  {
+    name: "update_project",
+    description:
+      "Update an existing project's name, description, color, icon, or status (active/archived).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Project ID" },
+        name: { type: "string" },
+        description: { type: "string" },
+        color: { type: "string" },
+        icon: { type: "string" },
+        status: { type: "string", enum: ["active", "archived"] },
+      },
+      required: ["id"],
+    },
+  },
+  {
+    name: "delete_project",
+    description:
+      "Delete a project by ID (associated todos remain intact with projectId cleared).",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Project ID" },
+      },
+      required: ["id"],
     },
   },
 ];
@@ -454,10 +676,15 @@ export function handleMcpRpc(
   };
 }
 
-function parseOrThrow<T>(schema: z.ZodType<T>, input: unknown): T {
+function parseOrThrow<S extends z.ZodTypeAny>(
+  schema: S,
+  input: unknown
+): z.output<S> {
   const res = schema.safeParse(input);
   if (!res.success) {
-    throw new Error(`Invalid tool arguments: ${res.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
+    throw new Error(
+      `Invalid tool arguments: ${res.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`
+    );
   }
   return res.data;
 }
@@ -486,6 +713,21 @@ function executeMcpTool(
       return listIdeas(data);
     }
 
+    case "update_idea": {
+      const data = parseOrThrow(updateIdeaArgsSchema, args);
+      const { id, ...patch } = data;
+      const updated = updateIdea(id, patch);
+      if (!updated) throw new Error(`Idea not found: ${id}`);
+      return updated;
+    }
+
+    case "delete_idea": {
+      const data = parseOrThrow(idArgSchema, args);
+      const ok = deleteIdea(data.id);
+      if (!ok) throw new Error(`Idea not found: ${data.id}`);
+      return { deleted: true, id: data.id };
+    }
+
     case "promote_idea_to_todo": {
       const data = parseOrThrow(promoteArgsSchema, args);
       const { ideaId, ...options } = data;
@@ -504,12 +746,32 @@ function executeMcpTool(
       return listTodos({ ...data, includeLogs: true });
     }
 
+    case "get_todo": {
+      const data = parseOrThrow(idArgSchema, args);
+      const todo = getTodoById(data.id);
+      if (!todo) throw new Error(`Todo not found: ${data.id}`);
+      return todo;
+    }
+
     case "update_todo": {
       const data = parseOrThrow(updateTodoArgsSchema, args);
       const { id, ...patch } = data;
       const updated = updateTodo(id, patch, actor);
       if (!updated) throw new Error(`Todo not found: ${id}`);
       return updated;
+    }
+
+    case "reorder_todos": {
+      const data = parseOrThrow(reorderTodosSchema, args);
+      const updated = reorderTodos(data.items, actor);
+      return { count: updated.length, todos: updated };
+    }
+
+    case "delete_todo": {
+      const data = parseOrThrow(idArgSchema, args);
+      const ok = deleteTodo(data.id);
+      if (!ok) throw new Error(`Todo not found: ${data.id}`);
+      return { deleted: true, id: data.id };
     }
 
     case "log_task_progress": {
@@ -524,12 +786,38 @@ function executeMcpTool(
       return res;
     }
 
+    case "delete_task_log": {
+      const data = parseOrThrow(deleteTaskLogArgsSchema, args);
+      const updated = deleteTaskLog(data.todoId, data.logId);
+      if (!updated) {
+        throw new Error(
+          `Todo or task log not found: ${data.todoId} / ${data.logId}`
+        );
+      }
+      return updated;
+    }
+
     case "list_projects":
       return listProjects();
 
     case "create_project": {
       const data = parseOrThrow(createProjectSchema, args);
       return createProject(data, actor);
+    }
+
+    case "update_project": {
+      const data = parseOrThrow(updateProjectArgsSchema, args);
+      const { id, ...patch } = data;
+      const updated = updateProject(id, patch);
+      if (!updated) throw new Error(`Project not found: ${id}`);
+      return updated;
+    }
+
+    case "delete_project": {
+      const data = parseOrThrow(idArgSchema, args);
+      const ok = deleteProject(data.id);
+      if (!ok) throw new Error(`Project not found: ${data.id}`);
+      return { deleted: true, id: data.id };
     }
 
     default:

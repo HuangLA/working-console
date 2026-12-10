@@ -438,6 +438,7 @@ export function promoteIdeaToTodo(
     status?: TodoStatus;
     isToday?: boolean;
     dueDate?: string | null;
+    dueTime?: string | null;
   } = {},
   actor = "user"
 ): { idea: IdeaDTO; todo: TodoDTO } | null {
@@ -456,6 +457,7 @@ export function promoteIdeaToTodo(
       status: options.status ?? "todo",
       isToday: options.isToday ?? true,
       dueDate: options.dueDate ?? null,
+      dueTime: options.dueTime ?? null,
       source: actor === "user" ? parsedIdea.source : actor,
     },
     actor
@@ -593,8 +595,17 @@ export function createTodo(
   const now = Date.now();
   const id = genId("todo");
   const status = input.status ?? "todo";
+  const computedSubtaskProgress =
+    input.subtasks && input.subtasks.length > 0
+      ? Math.round(
+          (input.subtasks.filter((s) => s.done).length / input.subtasks.length) *
+            100
+        )
+      : null;
   const progress =
-    input.progress ?? (status === "done" ? 100 : status === "in_progress" ? 20 : 0);
+    input.progress ??
+    computedSubtaskProgress ??
+    (status === "done" ? 100 : status === "in_progress" ? 20 : 0);
   const source = input.source || (actor === "user" ? "web" : actor);
 
   const normalized = normalizePeriodFields({
@@ -784,8 +795,13 @@ export function updateTodo(
     autoReopened ||
     input.status !== undefined ||
     input.progress !== undefined ||
+    input.subtasks !== undefined ||
     input.logNote
   ) {
+    const subtaskSummary =
+      input.subtasks !== undefined
+        ? `子任务 ${input.subtasks.filter((s) => s.done).length}/${input.subtasks.length} · 进度 ${nextProgress}%`
+        : null;
     recordActivity({
       actor: resolvedActor,
       action: "updated_todo",
@@ -796,7 +812,7 @@ export function updateTodo(
         input.logNote?.trim() ||
         (autoReopened
           ? `包含未完成子任务，已自动回退为进行中 · 进度 ${nextProgress}%`
-          : `状态: ${nextStatus} · 进度 ${nextProgress}%`),
+          : subtaskSummary || `状态: ${nextStatus} · 进度 ${nextProgress}%`),
     });
   }
 
