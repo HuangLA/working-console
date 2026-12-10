@@ -108,7 +108,7 @@ export const updateTodoSchema = z.object({
 });
 
 export const addTaskLogSchema = z.object({
-  content: z.string().trim().min(1).max(4000),
+  content: z.string().trim().min(1).max(10000),
   progress: z.number().int().min(0).max(100).optional(),
   status: todoStatusSchema.optional(),
   author: z.string().trim().min(1).max(60).optional(),

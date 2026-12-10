@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowUpRight,
@@ -103,6 +103,14 @@ export function DetailDrawer({
   const [newSubtask, setNewSubtask] = useState("");
   const [logContent, setLogContent] = useState("");
   const [logProgress, setLogProgress] = useState<number>(0);
+  const logInputRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const el = logInputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 192)}px`;
+  }, [logContent]);
 
   useEffect(() => {
     if (selectedTodo) {
@@ -146,7 +154,7 @@ export function DetailDrawer({
     await onUpdateTodo(selectedTodo.id, { subtasks: next });
   }
 
-  async function handlePostLog(e: React.FormEvent) {
+  async function handlePostLog(e: React.FormEvent | React.KeyboardEvent) {
     e.preventDefault();
     if (!selectedTodo || !logContent.trim()) return;
     await onAddTodoLog(selectedTodo.id, logContent.trim(), logProgress);
@@ -608,24 +616,40 @@ export function DetailDrawer({
                     <span className="mb-2 block text-[11px] font-medium text-[var(--text-muted)]">
                       {isZh ? "工作日志 (Worklog)" : "Worklog"}
                     </span>
-                    <form onSubmit={handlePostLog} className="mb-3 flex gap-2">
-                      <input
+                    <form
+                      onSubmit={handlePostLog}
+                      className="mb-3 overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-sidebar)] focus-within:border-[var(--border-strong)]"
+                    >
+                      <textarea
+                        ref={logInputRef}
+                        rows={2}
                         value={logContent}
                         onChange={(e) => setLogContent(e.target.value)}
+                        onKeyDown={(e) => {
+                          if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                            void handlePostLog(e);
+                          }
+                        }}
                         placeholder={
                           isZh
-                            ? "记录一条最新推进情况..."
-                            : "Log a progress update..."
+                            ? "记录一条最新推进情况（支持多行输入与自动换行）..."
+                            : "Log a progress update (supports multiline & auto-wrap)..."
                         }
-                        className="flex-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-sidebar)] px-3 py-1.5 text-xs outline-none focus:border-[var(--border-strong)]"
+                        className="max-h-48 w-full resize-none overflow-y-auto bg-transparent px-3 pt-2.5 pb-1.5 text-xs leading-relaxed text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none"
                       />
-                      <button
-                        type="submit"
-                        disabled={!logContent.trim()}
-                        className="btn-primary inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-medium disabled:opacity-40"
-                      >
-                        <Send className="h-3 w-3" />
-                      </button>
+                      <div className="flex items-center justify-between border-t border-[var(--border-hairline)] bg-[var(--bg-elevated)]/60 px-2.5 py-1.5">
+                        <span className="font-mono-meta text-[10px] text-[var(--text-muted)]">
+                          {isZh ? "⌘/Ctrl + Enter 发送" : "⌘/Ctrl + Enter to send"}
+                        </span>
+                        <button
+                          type="submit"
+                          disabled={!logContent.trim()}
+                          className="btn-primary inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-medium disabled:opacity-40"
+                        >
+                          <Send className="h-3 w-3" />
+                          <span>{isZh ? "记录" : "Log"}</span>
+                        </button>
+                      </div>
                     </form>
 
                     <div className="divide-y divide-[var(--border-hairline)] rounded-lg border border-[var(--border-hairline)]">
@@ -656,7 +680,7 @@ export function DetailDrawer({
                                 {formatDateTime(log.createdAt, locale)}
                               </span>
                             </div>
-                            <p className="text-xs leading-relaxed text-[var(--text-primary)]">
+                            <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-[var(--text-primary)]">
                               {log.content}
                             </p>
                           </div>
