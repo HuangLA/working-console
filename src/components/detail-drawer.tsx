@@ -35,6 +35,7 @@ import type {
 } from "@/types/console";
 import { SourceBadge } from "./ui/badges";
 import { MonthCalendarPicker, YearCalendarPicker } from "./ui/period-picker";
+import { useToast } from "./ui/toast";
 
 interface DetailDrawerProps {
   locale: Locale;
@@ -93,6 +94,7 @@ export function DetailDrawer({
   onPromoteIdea,
   onDeleteIdea,
 }: DetailDrawerProps) {
+  const { toast } = useToast();
   const isOpen = Boolean(selectedTodo || selectedIdea);
   const isZh = locale === "zh";
   const presets = getQuickDatePresets(locale);
@@ -128,6 +130,7 @@ export function DetailDrawer({
   async function handleAddSubtask(e: React.FormEvent) {
     e.preventDefault();
     if (!selectedTodo || !newSubtask.trim()) return;
+    const wasDone = selectedTodo.status === "done";
     const next: Subtask[] = [
       ...selectedTodo.subtasks,
       {
@@ -138,6 +141,14 @@ export function DetailDrawer({
     ];
     setNewSubtask("");
     await onUpdateTodo(selectedTodo.id, { subtasks: next });
+    if (wasDone) {
+      toast(
+        isZh
+          ? "已添加子任务，任务自动回退至「进行中」"
+          : "Subtask added — task moved back to In Progress",
+        "info"
+      );
+    }
   }
 
   async function handleToggleSubtask(subId: string) {
@@ -145,7 +156,17 @@ export function DetailDrawer({
     const next = selectedTodo.subtasks.map((s) =>
       s.id === subId ? { ...s, done: !s.done } : s
     );
+    const willReopen =
+      selectedTodo.status === "done" && next.some((s) => !s.done);
     await onUpdateTodo(selectedTodo.id, { subtasks: next });
+    if (willReopen) {
+      toast(
+        isZh
+          ? "子任务未完成，任务自动回退至「进行中」"
+          : "Incomplete subtask — task moved back to In Progress",
+        "info"
+      );
+    }
   }
 
   async function handleRemoveSubtask(subId: string) {

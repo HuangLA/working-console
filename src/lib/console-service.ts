@@ -680,7 +680,15 @@ export function updateTodo(
   if (!existing) return null;
 
   const now = Date.now();
-  const nextStatus = input.status ?? (existing.status as TodoStatus);
+  const hasIncompleteSubtask =
+    input.subtasks !== undefined && input.subtasks.some((s) => !s.done);
+  const autoReopened =
+    input.status === undefined &&
+    existing.status === "done" &&
+    hasIncompleteSubtask;
+  const nextStatus: TodoStatus = autoReopened
+    ? "in_progress"
+    : input.status ?? (existing.status as TodoStatus);
 
   // Compute progress cleanly if subtasks changed or status became done
   let nextProgress =
@@ -698,6 +706,7 @@ export function updateTodo(
     input.status &&
     input.status !== "done" &&
     input.progress === undefined &&
+    !input.subtasks &&
     existing.progress === 100
   ) {
     nextProgress = 50;
@@ -772,6 +781,7 @@ export function updateTodo(
       summary: "任务已完成",
     });
   } else if (
+    autoReopened ||
     input.status !== undefined ||
     input.progress !== undefined ||
     input.logNote
@@ -784,7 +794,9 @@ export function updateTodo(
       entityTitle: nextTitle,
       summary:
         input.logNote?.trim() ||
-        `状态: ${nextStatus} · 进度 ${nextProgress}%`,
+        (autoReopened
+          ? `包含未完成子任务，已自动回退为进行中 · 进度 ${nextProgress}%`
+          : `状态: ${nextStatus} · 进度 ${nextProgress}%`),
     });
   }
 
