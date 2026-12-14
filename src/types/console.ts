@@ -17,6 +17,8 @@ export interface Subtask {
   id: string;
   title: string;
   done: boolean;
+  dueDate?: string | null;
+  dueTime?: string | null;
 }
 
 export interface ProjectDTO {

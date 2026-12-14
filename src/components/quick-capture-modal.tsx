@@ -315,7 +315,11 @@ export function QuickCaptureModal({
                         ))}
                         <button
                           type="button"
-                          onClick={() => setDueDate("")}
+                          onClick={() => {
+                            setDueDate("");
+                            setDueTime("");
+                            setIsToday(false);
+                          }}
                           className={`rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${
                             !dueDate
                               ? "border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)]"
@@ -327,24 +331,52 @@ export function QuickCaptureModal({
                       </div>
 
                       <div className="grid grid-cols-2 gap-2">
-                        <label className="flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs">
+                        <div className="flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs">
                           <Calendar className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
                           <input
                             type="date"
                             value={dueDate}
-                            onChange={(e) => setDueDate(e.target.value)}
-                            className="font-mono-meta w-full bg-transparent text-xs text-[var(--text-primary)] outline-none"
+                            onChange={(e) => {
+                              const v = e.target.value;
+                              setDueDate(v);
+                              if (!v) setDueTime("");
+                            }}
+                            className="font-mono-meta min-w-0 flex-1 bg-transparent text-xs text-[var(--text-primary)] outline-none"
                           />
-                        </label>
-                        <label className="flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs">
+                          {dueDate && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setDueDate("");
+                                setDueTime("");
+                                setIsToday(false);
+                              }}
+                              aria-label={isZh ? "清除日期" : "Clear date"}
+                              className="shrink-0 rounded p-0.5 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs">
                           <Clock className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
                           <input
                             type="time"
                             value={dueTime}
                             onChange={(e) => setDueTime(e.target.value)}
-                            className="font-mono-meta w-full bg-transparent text-xs text-[var(--text-primary)] outline-none"
+                            className="font-mono-meta min-w-0 flex-1 bg-transparent text-xs text-[var(--text-primary)] outline-none"
                           />
-                        </label>
+                          {dueTime && (
+                            <button
+                              type="button"
+                              onClick={() => setDueTime("")}
+                              aria-label={isZh ? "清除时间" : "Clear time"}
+                              className="shrink-0 rounded p-0.5 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </>
                   )}

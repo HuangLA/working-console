@@ -313,6 +313,23 @@ export function ConsoleShell({
     }
   }
 
+  async function handleToggleSubtask(todo: TodoDTO, subId: string) {
+    const next = todo.subtasks.map((s) =>
+      s.id === subId ? { ...s, done: !s.done } : s
+    );
+    const willReopen =
+      todo.status === "done" && next.some((s) => !s.done);
+    await handleUpdateTodo(todo.id, { subtasks: next });
+    if (willReopen) {
+      toast(
+        locale === "zh"
+          ? "子任务未完成，任务自动回退至「进行中」"
+          : "Incomplete subtask — task moved back to In Progress",
+        "info"
+      );
+    }
+  }
+
   async function handleReorderTodos(
     items: Array<{ id: string; sortOrder: number; status?: TodoStatus }>,
     toastMessage?: string
@@ -797,6 +814,7 @@ export function ConsoleShell({
                     setSelectedIdeaId(i.id);
                   }}
                   onToggleTodoDone={handleToggleTodoDone}
+                  onToggleSubtask={handleToggleSubtask}
                   onUpdateTodo={handleUpdateTodo}
                   onCreateTodo={handleCreateTodo}
                   onPromoteIdea={handlePromoteIdea}
@@ -817,6 +835,7 @@ export function ConsoleShell({
                     setSelectedTodoId(t.id);
                   }}
                   onToggleTodoDone={handleToggleTodoDone}
+                  onToggleSubtask={handleToggleSubtask}
                   onUpdateTodo={handleUpdateTodo}
                   onCreateTodo={handleCreateTodo}
                 />
@@ -853,6 +872,7 @@ export function ConsoleShell({
                     setSelectedTodoId(t.id);
                   }}
                   onToggleTodoDone={handleToggleTodoDone}
+                  onToggleSubtask={handleToggleSubtask}
                   onChangeTodoStatus={(id, status) =>
                     handleUpdateTodo(id, { status })
                   }

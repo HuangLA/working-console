@@ -11,8 +11,17 @@ import {
   ChevronRight,
   Clock,
   Plus,
+  X,
 } from "lucide-react";
 import type { CopyBundle } from "@/lib/i18n";
+import {
+  getEffectiveTimeForDate,
+  getOverdueSubtasks,
+  getSubtasksForDate,
+  getTodoScheduledDates,
+  isTodoOverdue,
+  isTodoScheduledOnDate,
+} from "@/lib/subtask-schedule";
 import {
   addDays,
   addMonths,
@@ -23,12 +32,14 @@ import {
 import type {
   Locale,
   ProjectDTO,
+  Subtask,
   TodoDTO,
   TodoPeriodType,
   TodoPriority,
 } from "@/types/console";
 import { SourceBadge } from "../ui/badges";
 import { MonthCalendarPicker, YearCalendarPicker } from "../ui/period-picker";
+import { InlineSubtasksPanel, SubtaskCountBadge } from "../ui/subtask-badge";
 
 interface ScheduleViewProps {
   copy: CopyBundle;
@@ -40,12 +51,14 @@ interface ScheduleViewProps {
   jumpSeq?: number;
   onSelectTodo: (todo: TodoDTO) => void;
   onToggleTodoDone: (todo: TodoDTO) => Promise<void>;
+  onToggleSubtask: (todo: TodoDTO, subId: string) => Promise<void>;
   onUpdateTodo: (
     id: string,
     patch: Partial<{
       dueDate: string | null;
       dueTime: string | null;
       isToday: boolean;
+      subtasks: Subtask[];
     }>
   ) => Promise<void>;
   onCreateTodo: (input: {
@@ -72,6 +85,7 @@ export function ScheduleView({
   jumpSeq,
   onSelectTodo,
   onToggleTodoDone,
+  onToggleSubtask,
   onUpdateTodo,
   onCreateTodo,
 }: ScheduleViewProps) {
@@ -104,6 +118,16 @@ export function ScheduleView({
   const [dayQuickTime, setDayQuickTime] = useState("");
   const [monthGoalTitle, setMonthGoalTitle] = useState("");
   const [yearGoalTitle, setYearGoalTitle] = useState("");
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+
+  function toggleExpand(id: string) {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
 
   const t = copy.schedule;
   const isZh = locale === "zh";
@@ -115,17 +139,21 @@ export function ScheduleView({
   const dayTodosMap = useMemo(() => {
     const map: Record<string, TodoDTO[]> = {};
     for (const item of todos) {
-      if (item.periodType === "day" && item.dueDate) {
-        const list = map[item.dueDate] || [];
-        list.push(item);
-        map[item.dueDate] = list;
+      for (const dateStr of getTodoScheduledDates(item)) {
+        const list = map[dateStr] || [];
+        if (!list.some((x) => x.id === item.id)) {
+          list.push(item);
+          map[dateStr] = list;
+        }
       }
     }
     for (const k of Object.keys(map)) {
       map[k]!.sort((a, b) => {
-        if (a.dueTime && b.dueTime) return a.dueTime.localeCompare(b.dueTime);
-        if (a.dueTime) return -1;
-        if (b.dueTime) return 1;
+        const ta = getEffectiveTimeForDate(a, k);
+        const tb = getEffectiveTimeForDate(b, k);
+        if (ta && tb) return ta.localeCompare(tb);
+        if (ta) return -1;
+        if (tb) return 1;
         return b.updatedAt - a.updatedAt;
       });
     }
@@ -133,14 +161,7 @@ export function ScheduleView({
   }, [todos]);
 
   const overdueTodos = useMemo(
-    () =>
-      todos.filter(
-        (item) =>
-          item.periodType === "day" &&
-          item.status !== "done" &&
-          item.dueDate !== null &&
-          item.dueDate < todayStr
-      ),
+    () => todos.filter((item) => isTodoOverdue(item, todayStr)),
     [todos, todayStr]
   );
 
@@ -152,13 +173,18 @@ export function ScheduleView({
         item.periodType === "day" &&
         item.isToday &&
         !item.dueDate &&
-        !scheduled.some((s) => s.id === item.id)
+        !scheduled.some((s) => s.id === item.id) &&
+        !isTodoScheduledOnDate(item, selectedDate)
     );
     return [...scheduled, ...untimedToday];
   }, [dayTodosMap, selectedDate, todayStr, todos]);
 
-  const timedDayTodos = currentDayTodos.filter((item) => Boolean(item.dueTime));
-  const untimedDayTodos = currentDayTodos.filter((item) => !item.dueTime);
+  const timedDayTodos = currentDayTodos.filter((item) =>
+    Boolean(getEffectiveTimeForDate(item, selectedDate))
+  );
+  const untimedDayTodos = currentDayTodos.filter(
+    (item) => !getEffectiveTimeForDate(item, selectedDate)
+  );
 
   const activeMonthKey =
     mode === "day" ? selectedDate.slice(0, 7) : selectedMonth;
@@ -507,41 +533,90 @@ export function ScheduleView({
                       </span>
                     </div>
                     <div className="divide-y divide-rose-500/10">
-                      {overdueTodos.map((item) => (
-                        <div
-                          key={item.id}
-                          className="flex items-start justify-between gap-3 px-3.5 py-2.5 text-xs"
-                        >
-                          <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                            <button
-                              onClick={() => onToggleTodoDone(item)}
-                              className="mt-[2px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-rose-400/60 hover:border-rose-500"
-                            />
-                            <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                      {overdueTodos.map((item) => {
+                        const parentOverdue =
+                          item.periodType === "day" &&
+                          item.dueDate !== null &&
+                          item.dueDate < todayStr;
+                        const overdueSubs = getOverdueSubtasks(item, todayStr);
+                        const odKey = `sched-od-${item.id}`;
+                        const isOdExp = expandedIds.has(odKey);
+
+                        return (
+                          <div key={item.id} className="px-3.5 py-2.5 text-xs">
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                                <button
+                                  onClick={() => onToggleTodoDone(item)}
+                                  className="mt-[2px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full border border-rose-400/60 hover:border-rose-500"
+                                />
+                                <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                                  <button
+                                    onClick={() => onSelectTodo(item)}
+                                    className="min-w-0 text-left leading-snug font-medium break-words text-[var(--text-primary)] hover:underline"
+                                  >
+                                    {item.title}
+                                  </button>
+                                  {parentOverdue && item.dueDate && (
+                                    <span className="font-mono-meta shrink-0 text-[11px] text-rose-500">
+                                      {item.dueDate}
+                                    </span>
+                                  )}
+                                  <SubtaskCountBadge
+                                    todo={item}
+                                    todayStr={todayStr}
+                                    expanded={isOdExp}
+                                    onToggleExpand={() => toggleExpand(odKey)}
+                                  />
+                                </div>
+                              </div>
                               <button
-                                onClick={() => onSelectTodo(item)}
-                                className="min-w-0 text-left leading-snug font-medium break-words text-[var(--text-primary)] hover:underline"
+                                onClick={() => {
+                                  const patch: Partial<{
+                                    dueDate: string | null;
+                                    isToday: boolean;
+                                    subtasks: Subtask[];
+                                  }> = { isToday: true };
+                                  if (parentOverdue) {
+                                    patch.dueDate = todayStr;
+                                  }
+                                  if (overdueSubs.length > 0) {
+                                    patch.subtasks = item.subtasks.map((s) =>
+                                      !s.done && s.dueDate && s.dueDate < todayStr
+                                        ? { ...s, dueDate: todayStr }
+                                        : s
+                                    );
+                                  }
+                                  onUpdateTodo(item.id, patch);
+                                }}
+                                className="shrink-0 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                               >
-                                {item.title}
+                                {t.moveToToday}
                               </button>
-                              <span className="font-mono-meta shrink-0 text-[11px] text-rose-500">
-                                {item.dueDate}
-                              </span>
                             </div>
+                            {(isOdExp
+                              ? item.subtasks.length > 0
+                              : overdueSubs.length > 0) && (
+                              <InlineSubtasksPanel
+                                todo={item}
+                                subtasksToShow={
+                                  isOdExp ? item.subtasks : overdueSubs
+                                }
+                                todayStr={todayStr}
+                                hiddenCount={
+                                  isOdExp
+                                    ? 0
+                                    : item.subtasks.length - overdueSubs.length
+                                }
+                                onExpandAll={() => toggleExpand(odKey)}
+                                onToggleSubtask={onToggleSubtask}
+                                onSelectTodo={onSelectTodo}
+                                className="ml-6"
+                              />
+                            )}
                           </div>
-                          <button
-                            onClick={() =>
-                              onUpdateTodo(item.id, {
-                                dueDate: todayStr,
-                                isToday: true,
-                              })
-                            }
-                            className="shrink-0 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                          >
-                            {t.moveToToday}
-                          </button>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -558,15 +633,25 @@ export function ScheduleView({
                     placeholder={t.addForDatePlaceholder}
                     className="min-w-[160px] flex-1 bg-transparent py-1 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none"
                   />
-                  <label className="flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-sidebar)] px-2 py-1 text-[11px] text-[var(--text-muted)]">
-                    <Clock className="h-3 w-3" />
+                  <div className="flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-sidebar)] px-2 py-1 text-[11px] text-[var(--text-muted)]">
+                    <Clock className="h-3 w-3 shrink-0" />
                     <input
                       type="time"
                       value={dayQuickTime}
                       onChange={(e) => setDayQuickTime(e.target.value)}
                       className="font-mono-meta bg-transparent text-[11px] text-[var(--text-primary)] outline-none"
                     />
-                  </label>
+                    {dayQuickTime && (
+                      <button
+                        type="button"
+                        onClick={() => setDayQuickTime("")}
+                        aria-label={isZh ? "清除时间" : "Clear time"}
+                        className="rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                  </div>
                   <button
                     type="submit"
                     disabled={!dayQuickTitle.trim()}
@@ -593,6 +678,16 @@ export function ScheduleView({
                             <ScheduleRow
                               key={todo.id}
                               todo={todo}
+                              dateStr={selectedDate}
+                              todayStr={todayStr}
+                              effectiveTime={getEffectiveTimeForDate(
+                                todo,
+                                selectedDate
+                              )}
+                              expanded={expandedIds.has(`day-${todo.id}`)}
+                              onToggleExpand={() =>
+                                toggleExpand(`day-${todo.id}`)
+                              }
                               project={
                                 todo.projectId
                                   ? projectMap.get(todo.projectId)
@@ -600,6 +695,7 @@ export function ScheduleView({
                               }
                               onSelect={() => onSelectTodo(todo)}
                               onToggle={() => onToggleTodoDone(todo)}
+                              onToggleSubtask={onToggleSubtask}
                             />
                           ))}
                         </div>
@@ -616,6 +712,13 @@ export function ScheduleView({
                             <ScheduleRow
                               key={todo.id}
                               todo={todo}
+                              dateStr={selectedDate}
+                              todayStr={todayStr}
+                              effectiveTime={null}
+                              expanded={expandedIds.has(`day-${todo.id}`)}
+                              onToggleExpand={() =>
+                                toggleExpand(`day-${todo.id}`)
+                              }
                               project={
                                 todo.projectId
                                   ? projectMap.get(todo.projectId)
@@ -623,6 +726,7 @@ export function ScheduleView({
                               }
                               onSelect={() => onSelectTodo(todo)}
                               onToggle={() => onToggleTodoDone(todo)}
+                              onToggleSubtask={onToggleSubtask}
                             />
                           ))}
                         </div>
@@ -702,6 +806,9 @@ export function ScheduleView({
                     <ScheduleRow
                       key={goal.id}
                       todo={goal}
+                      todayStr={todayStr}
+                      expanded={expandedIds.has(`mg-${goal.id}`)}
+                      onToggleExpand={() => toggleExpand(`mg-${goal.id}`)}
                       project={
                         goal.projectId
                           ? projectMap.get(goal.projectId)
@@ -709,6 +816,7 @@ export function ScheduleView({
                       }
                       onSelect={() => onSelectTodo(goal)}
                       onToggle={() => onToggleTodoDone(goal)}
+                      onToggleSubtask={onToggleSubtask}
                     />
                   ))}
                 </div>
@@ -791,6 +899,10 @@ export function ScheduleView({
                               it.status === "done"
                                 ? "#10b981"
                                 : proj?.color || "#3b82f6";
+                            const effTime = getEffectiveTimeForDate(
+                              it,
+                              cell.dateStr
+                            );
                             return (
                               <div
                                 key={it.id}
@@ -801,9 +913,9 @@ export function ScheduleView({
                                 }`}
                                 style={{ borderLeftColor: barColor }}
                               >
-                                {it.dueTime && (
+                                {effTime && (
                                   <span className="font-mono-meta shrink-0 text-[9px] text-[var(--text-muted)]">
-                                    {it.dueTime}
+                                    {effTime}
                                   </span>
                                 )}
                                 <span className="truncate">{it.title}</span>
@@ -851,12 +963,24 @@ export function ScheduleView({
                     placeholder={t.addForDatePlaceholder}
                     className="min-w-0 flex-1 bg-transparent text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none"
                   />
-                  <input
-                    type="time"
-                    value={dayQuickTime}
-                    onChange={(e) => setDayQuickTime(e.target.value)}
-                    className="font-mono-meta w-20 rounded border border-[var(--border-hairline)] bg-[var(--bg-sidebar)] px-1.5 py-0.5 text-[10px] outline-none"
-                  />
+                  <div className="flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-sidebar)] px-1.5 py-0.5">
+                    <input
+                      type="time"
+                      value={dayQuickTime}
+                      onChange={(e) => setDayQuickTime(e.target.value)}
+                      className="font-mono-meta w-16 bg-transparent text-[10px] outline-none"
+                    />
+                    {dayQuickTime && (
+                      <button
+                        type="button"
+                        onClick={() => setDayQuickTime("")}
+                        aria-label={isZh ? "清除时间" : "Clear time"}
+                        className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      >
+                        <X className="h-2.5 w-2.5" />
+                      </button>
+                    )}
+                  </div>
                   <button
                     type="submit"
                     disabled={!dayQuickTitle.trim()}
@@ -876,6 +1000,14 @@ export function ScheduleView({
                       <ScheduleRow
                         key={item.id}
                         todo={item}
+                        dateStr={selectedDate}
+                        todayStr={todayStr}
+                        effectiveTime={getEffectiveTimeForDate(
+                          item,
+                          selectedDate
+                        )}
+                        expanded={expandedIds.has(`sm-${item.id}`)}
+                        onToggleExpand={() => toggleExpand(`sm-${item.id}`)}
                         project={
                           item.projectId
                             ? projectMap.get(item.projectId)
@@ -883,6 +1015,7 @@ export function ScheduleView({
                         }
                         onSelect={() => onSelectTodo(item)}
                         onToggle={() => onToggleTodoDone(item)}
+                        onToggleSubtask={onToggleSubtask}
                       />
                     ))
                   )}
@@ -937,6 +1070,9 @@ export function ScheduleView({
                     <ScheduleRow
                       key={goal.id}
                       todo={goal}
+                      todayStr={todayStr}
+                      expanded={expandedIds.has(`yg-${goal.id}`)}
+                      onToggleExpand={() => toggleExpand(`yg-${goal.id}`)}
                       project={
                         goal.projectId
                           ? projectMap.get(goal.projectId)
@@ -944,6 +1080,7 @@ export function ScheduleView({
                       }
                       onSelect={() => onSelectTodo(goal)}
                       onToggle={() => onToggleTodoDone(goal)}
+                      onToggleSubtask={onToggleSubtask}
                     />
                   ))}
                 </div>
@@ -971,7 +1108,15 @@ export function ScheduleView({
                   const dStr = `${mKey}-${String(dIdx + 1).padStart(2, "0")}`;
                   const items = dayTodosMap[dStr] || [];
                   totalTasks += items.length;
-                  doneTasks += items.filter((i) => i.status === "done").length;
+                  doneTasks += items.filter((i) => {
+                    if (i.status === "done") return true;
+                    const dateSubs = getSubtasksForDate(i, dStr);
+                    return (
+                      i.dueDate !== dStr &&
+                      dateSubs.length > 0 &&
+                      dateSubs.every((s) => s.done)
+                    );
+                  }).length;
                   return { dStr, count: items.length };
                 });
 
@@ -1057,63 +1202,103 @@ export function ScheduleView({
 
 function ScheduleRow({
   todo,
+  dateStr,
+  todayStr,
+  effectiveTime,
+  expanded = false,
+  onToggleExpand,
   project,
   onSelect,
   onToggle,
+  onToggleSubtask,
 }: {
   todo: TodoDTO;
+  dateStr?: string;
+  todayStr: string;
+  effectiveTime?: string | null;
+  expanded?: boolean;
+  onToggleExpand?: () => void;
   project?: ProjectDTO;
   onSelect: () => void;
   onToggle: () => void;
+  onToggleSubtask: (todo: TodoDTO, subId: string) => Promise<void>;
 }) {
   const isDone = todo.status === "done";
+  const displayTime =
+    effectiveTime !== undefined ? effectiveTime : todo.dueTime;
+  const dateSubs = dateStr ? getSubtasksForDate(todo, dateStr) : [];
+  const shownSubs = expanded ? todo.subtasks : dateSubs;
+
   return (
-    <div className="flex items-start gap-3 px-3.5 py-2.5 transition hover:bg-[var(--bg-hover)]">
-      {todo.dueTime && (
-        <span className="font-mono-meta mt-[2px] w-11 shrink-0 text-[11px] text-[var(--text-muted)]">
-          {todo.dueTime}
-        </span>
-      )}
-      <button
-        type="button"
-        onClick={onToggle}
-        className={`mt-[2px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition ${
-          isDone
-            ? "border-emerald-600 bg-emerald-600 text-white"
-            : "border-[var(--border-strong)] hover:border-[var(--text-primary)]"
-        }`}
-        aria-label="Toggle done"
-      >
-        {isDone && <Check className="h-2.5 w-2.5" />}
-      </button>
-      <button
-        type="button"
-        onClick={onSelect}
-        className={`min-w-0 flex-1 text-left text-[13px] leading-snug font-medium break-words ${
-          isDone
-            ? "text-[var(--text-muted)] line-through"
-            : "text-[var(--text-primary)]"
-        }`}
-      >
-        {todo.title}
-      </button>
-      <div className="flex shrink-0 items-center gap-2 pt-[1px]">
-        <SourceBadge source={todo.source} />
-        {project && (
-          <span className="hidden items-center gap-1.5 text-[11px] text-[var(--text-muted)] sm:inline-flex">
-            <span
-              className="h-2 w-2 rounded-full"
-              style={{ backgroundColor: project.color }}
-            />
-            {project.name}
+    <div className="px-3.5 py-2.5 transition hover:bg-[var(--bg-hover)]">
+      <div className="flex items-start gap-3">
+        {displayTime && (
+          <span className="font-mono-meta mt-[2px] w-11 shrink-0 text-[11px] text-[var(--text-muted)]">
+            {displayTime}
           </span>
         )}
-        {todo.progress > 0 && todo.progress < 100 && (
-          <span className="font-mono-meta text-[11px] text-[var(--text-muted)]">
-            {todo.progress}%
-          </span>
-        )}
+        <button
+          type="button"
+          onClick={onToggle}
+          className={`mt-[2px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition ${
+            isDone
+              ? "border-emerald-600 bg-emerald-600 text-white"
+              : "border-[var(--border-strong)] hover:border-[var(--text-primary)]"
+          }`}
+          aria-label="Toggle done"
+        >
+          {isDone && <Check className="h-2.5 w-2.5" />}
+        </button>
+        <button
+          type="button"
+          onClick={onSelect}
+          className={`min-w-0 flex-1 text-left text-[13px] leading-snug font-medium break-words ${
+            isDone
+              ? "text-[var(--text-muted)] line-through"
+              : "text-[var(--text-primary)]"
+          }`}
+        >
+          {todo.title}
+        </button>
+        <div className="flex shrink-0 items-center gap-2 pt-[1px]">
+          <SubtaskCountBadge
+            todo={todo}
+            todayStr={todayStr}
+            expanded={expanded}
+            onToggleExpand={onToggleExpand}
+          />
+          <SourceBadge source={todo.source} />
+          {project && (
+            <span className="hidden items-center gap-1.5 text-[11px] text-[var(--text-muted)] sm:inline-flex">
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: project.color }}
+              />
+              {project.name}
+            </span>
+          )}
+          {todo.progress > 0 && todo.progress < 100 && (
+            <span className="font-mono-meta text-[11px] text-[var(--text-muted)]">
+              {todo.progress}%
+            </span>
+          )}
+        </div>
       </div>
+
+      {shownSubs.length > 0 && (
+        <InlineSubtasksPanel
+          todo={todo}
+          subtasksToShow={shownSubs}
+          todayStr={todayStr}
+          hiddenCount={
+            expanded ? 0 : todo.subtasks.length - shownSubs.length
+          }
+          onExpandAll={onToggleExpand}
+          onToggleSubtask={onToggleSubtask}
+          onSelectTodo={() => onSelect()}
+          className={displayTime ? "ml-14" : "ml-7"}
+        />
+      )}
     </div>
   );
 }

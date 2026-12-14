@@ -10,6 +10,14 @@ import {
   taskLogs,
   todos,
 } from "./db/schema";
+import {
+  getEffectiveTimeForDate,
+  getSubtasksForDate,
+  getTodoScheduledDates,
+  isTodoActiveForToday,
+  isTodoOverdue,
+  isTodoScheduledOnDate,
+} from "./subtask-schedule";
 import type {
   ActivityDTO,
   AgentAuditLogDTO,
@@ -132,7 +140,16 @@ function mapTodoRow(
     periodKey: row.periodKey ?? row.dueDate ?? null,
     isToday: Boolean(row.isToday),
     tags: safeJsonArray<string>(row.tags, []),
-    subtasks: safeJsonArray<Subtask>(row.subtasks, []),
+    subtasks: safeJsonArray<Subtask>(row.subtasks, []).map((s) => {
+      const dueDate = s.dueDate || null;
+      return {
+        id: s.id,
+        title: s.title,
+        done: Boolean(s.done),
+        dueDate,
+        dueTime: dueDate ? (s.dueTime || null) : null,
+      };
+    }),
     source: row.source,
     sortOrder: row.sortOrder ?? 0,
     createdAt: row.createdAt,
@@ -730,12 +747,26 @@ export function updateTodo(
 
   const nextPeriodType =
     input.periodType ?? ((existing.periodType as TodoPeriodType) || "day");
+  const nextDueDate =
+    input.dueDate !== undefined ? input.dueDate : existing.dueDate;
+  const nextDueTime =
+    input.dueTime !== undefined
+      ? input.dueTime
+      : nextPeriodType === "day" && input.dueDate === null
+        ? null
+        : existing.dueTime;
+  const nextPeriodKey =
+    input.periodKey !== undefined
+      ? input.periodKey
+      : nextPeriodType === "day" && input.dueDate !== undefined
+        ? input.dueDate
+        : existing.periodKey;
+
   const normalized = normalizePeriodFields({
     periodType: nextPeriodType,
-    periodKey:
-      input.periodKey !== undefined ? input.periodKey : existing.periodKey,
-    dueDate: input.dueDate !== undefined ? input.dueDate : existing.dueDate,
-    dueTime: input.dueTime !== undefined ? input.dueTime : existing.dueTime,
+    periodKey: nextPeriodKey,
+    dueDate: nextDueDate,
+    dueTime: nextDueTime,
   });
 
   db.update(todos)
@@ -1083,11 +1114,13 @@ export function listActivity(limit = 60): ActivityDTO[] {
     .map(mapActivityRow);
 }
 
-function sortByTime(items: TodoDTO[]): TodoDTO[] {
+function sortByDateEffectiveTime(items: TodoDTO[], dateStr: string): TodoDTO[] {
   return [...items].sort((a, b) => {
-    if (a.dueTime && b.dueTime) return a.dueTime.localeCompare(b.dueTime);
-    if (a.dueTime) return -1;
-    if (b.dueTime) return 1;
+    const ta = getEffectiveTimeForDate(a, dateStr);
+    const tb = getEffectiveTimeForDate(b, dateStr);
+    if (ta && tb) return ta.localeCompare(tb);
+    if (ta) return -1;
+    if (tb) return 1;
     return b.updatedAt - a.updatedAt;
   });
 }
@@ -1112,18 +1145,17 @@ export function getSchedule(
 
     const todosByDate: Record<string, TodoDTO[]> = {};
     for (const t of allTodos) {
-      if (
-        t.periodType === "day" &&
-        t.dueDate &&
-        t.dueDate.startsWith(resolvedKey)
-      ) {
-        const arr = todosByDate[t.dueDate] || [];
-        arr.push(t);
-        todosByDate[t.dueDate] = arr;
+      for (const dateStr of getTodoScheduledDates(t)) {
+        if (!dateStr.startsWith(resolvedKey)) continue;
+        const arr = todosByDate[dateStr] || [];
+        if (!arr.some((existing) => existing.id === t.id)) {
+          arr.push(t);
+          todosByDate[dateStr] = arr;
+        }
       }
     }
     for (const d of Object.keys(todosByDate)) {
-      todosByDate[d] = sortByTime(todosByDate[d]!);
+      todosByDate[d] = sortByDateEffectiveTime(todosByDate[d]!, d);
     }
 
     return {
@@ -1154,15 +1186,18 @@ export function getSchedule(
         arr.push(t);
         monthGoalsByMonth[t.periodKey] = arr;
       }
-      if (
-        t.periodType === "day" &&
-        t.dueDate &&
-        t.dueDate.startsWith(resolvedKey)
-      ) {
-        const cur = dailyCounts[t.dueDate] || { total: 0, done: 0 };
+      for (const dateStr of getTodoScheduledDates(t)) {
+        if (!dateStr.startsWith(resolvedKey)) continue;
+        const cur = dailyCounts[dateStr] || { total: 0, done: 0 };
         cur.total += 1;
-        if (t.status === "done") cur.done += 1;
-        dailyCounts[t.dueDate] = cur;
+        const dateSubs = getSubtasksForDate(t, dateStr);
+        const doneForDate =
+          t.status === "done" ||
+          (t.dueDate !== dateStr &&
+            dateSubs.length > 0 &&
+            dateSubs.every((s) => s.done));
+        if (doneForDate) cur.done += 1;
+        dailyCounts[dateStr] = cur;
       }
     }
 
@@ -1181,21 +1216,18 @@ export function getSchedule(
   const monthKey = resolvedKey.slice(0, 7);
   const yearKey = resolvedKey.slice(0, 4);
 
-  const dayTodos = sortByTime(
+  const dayTodos = sortByDateEffectiveTime(
     allTodos.filter(
       (t) =>
-        t.periodType === "day" &&
-        (t.dueDate === resolvedKey ||
-          (resolvedKey === today && t.isToday && !t.dueDate))
-    )
+        isTodoScheduledOnDate(t, resolvedKey) ||
+        (resolvedKey === today &&
+          t.periodType === "day" &&
+          t.isToday &&
+          !t.dueDate)
+    ),
+    resolvedKey
   );
-  const overdueTodos = allTodos.filter(
-    (t) =>
-      t.periodType === "day" &&
-      t.status !== "done" &&
-      t.dueDate !== null &&
-      t.dueDate < today
-  );
+  const overdueTodos = allTodos.filter((t) => isTodoOverdue(t, today));
   const monthGoals = allTodos.filter(
     (t) => t.periodType === "month" && t.periodKey === monthKey
   );
@@ -1224,21 +1256,13 @@ export function getAgentContextSummary() {
   const allProjects = listProjects();
   const recentActivity = listActivity(15);
 
-  const todayTodos = sortByTime(
+  const todayTodos = sortByDateEffectiveTime(
     allTodos.filter(
-      (t) =>
-        t.periodType === "day" &&
-        t.status !== "done" &&
-        (t.isToday || t.dueDate === today)
-    )
+      (t) => t.status !== "done" && isTodoActiveForToday(t, today)
+    ),
+    today
   );
-  const overdueTodos = allTodos.filter(
-    (t) =>
-      t.periodType === "day" &&
-      t.status !== "done" &&
-      t.dueDate !== null &&
-      t.dueDate < today
-  );
+  const overdueTodos = allTodos.filter((t) => isTodoOverdue(t, today));
   const currentMonthGoals = allTodos.filter(
     (t) => t.periodType === "month" && t.periodKey === monthKey
   );

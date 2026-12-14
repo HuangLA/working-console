@@ -15,6 +15,14 @@ import {
 } from "lucide-react";
 import type { CopyBundle } from "@/lib/i18n";
 import {
+  getEffectiveTimeForDate,
+  getOverdueSubtasks,
+  getSubtasksForDate,
+  getTodoScheduledDates,
+  isTodoActiveForToday,
+  isTodoOverdue,
+} from "@/lib/subtask-schedule";
+import {
   addDays,
   addMonths,
   formatDateKey,
@@ -29,11 +37,13 @@ import type {
   Locale,
   NavTab,
   ProjectDTO,
+  Subtask,
   TodoDTO,
   TodoPeriodType,
   TodoPriority,
 } from "@/types/console";
 import { PriorityBadge, SourceBadge, StatusBadge } from "../ui/badges";
+import { InlineSubtasksPanel, SubtaskCountBadge } from "../ui/subtask-badge";
 
 interface TodayViewProps {
   copy: CopyBundle;
@@ -52,9 +62,14 @@ interface TodayViewProps {
   onSelectTodo: (todo: TodoDTO) => void;
   onSelectIdea: (idea: IdeaDTO) => void;
   onToggleTodoDone: (todo: TodoDTO) => Promise<void>;
+  onToggleSubtask: (todo: TodoDTO, subId: string) => Promise<void>;
   onUpdateTodo: (
     id: string,
-    patch: Partial<{ dueDate: string | null; isToday: boolean }>
+    patch: Partial<{
+      dueDate: string | null;
+      isToday: boolean;
+      subtasks: Subtask[];
+    }>
   ) => Promise<void>;
   onCreateTodo: (input: {
     title: string;
@@ -85,13 +100,24 @@ export function TodayView({
   onSelectTodo,
   onSelectIdea,
   onToggleTodoDone,
+  onToggleSubtask,
   onUpdateTodo,
   onCreateTodo,
   onPromoteIdea,
 }: TodayViewProps) {
   const [inlineTitle, setInlineTitle] = useState("");
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const todayStr = getLocalTodayStr();
   const monthKey = todayStr.slice(0, 7);
+
+  function toggleExpand(id: string) {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
 
   // Mini Calendar Widget state
   const [calMode, setCalMode] = useState<"week" | "month">("week");
@@ -121,19 +147,23 @@ export function TodayView({
   const dayTasksMap = useMemo(() => {
     const map: Record<string, TodoDTO[]> = {};
     for (const item of todos) {
-      if (item.periodType === "day" && item.dueDate) {
-        const list = map[item.dueDate] || [];
-        list.push(item);
-        map[item.dueDate] = list;
+      for (const dateStr of getTodoScheduledDates(item)) {
+        const list = map[dateStr] || [];
+        if (!list.some((x) => x.id === item.id)) {
+          list.push(item);
+          map[dateStr] = list;
+        }
       }
     }
     for (const key of Object.keys(map)) {
       map[key]!.sort((a, b) => {
         if (a.status === "done" && b.status !== "done") return 1;
         if (a.status !== "done" && b.status === "done") return -1;
-        if (a.dueTime && b.dueTime) return a.dueTime.localeCompare(b.dueTime);
-        if (a.dueTime) return -1;
-        if (b.dueTime) return 1;
+        const ta = getEffectiveTimeForDate(a, key);
+        const tb = getEffectiveTimeForDate(b, key);
+        if (ta && tb) return ta.localeCompare(tb);
+        if (ta) return -1;
+        if (tb) return 1;
         return b.updatedAt - a.updatedAt;
       });
     }
@@ -141,20 +171,25 @@ export function TodayView({
   }, [todos]);
 
   const weekOpenTodos = useMemo(() => {
+    const firstWeekDate = (item: TodoDTO) =>
+      getTodoScheduledDates(item).find((d) => weekDaySet.has(d)) || "";
+
     return todos
       .filter(
         (item) =>
-          item.periodType === "day" &&
-          item.dueDate &&
-          weekDaySet.has(item.dueDate) &&
-          item.status !== "done"
+          item.status !== "done" &&
+          getTodoScheduledDates(item).some((d) => weekDaySet.has(d))
       )
       .sort((a, b) => {
-        const dc = (a.dueDate || "").localeCompare(b.dueDate || "");
+        const da = firstWeekDate(a);
+        const db = firstWeekDate(b);
+        const dc = da.localeCompare(db);
         if (dc !== 0) return dc;
-        if (a.dueTime && b.dueTime) return a.dueTime.localeCompare(b.dueTime);
-        if (a.dueTime) return -1;
-        if (b.dueTime) return 1;
+        const ta = getEffectiveTimeForDate(a, da);
+        const tb = getEffectiveTimeForDate(b, db);
+        if (ta && tb) return ta.localeCompare(tb);
+        if (ta) return -1;
+        if (tb) return 1;
         return b.updatedAt - a.updatedAt;
       });
   }, [todos, weekDaySet]);
@@ -186,8 +221,7 @@ export function TodayView({
     return todos.filter(
       (item) =>
         item.status !== "done" &&
-        ((item.periodType === "day" &&
-          item.dueDate?.startsWith(calMonth)) ||
+        (getTodoScheduledDates(item).some((d) => d.startsWith(calMonth)) ||
           (item.periodType === "month" && item.periodKey === calMonth))
     ).length;
   }, [todos, calMonth]);
@@ -201,27 +235,19 @@ export function TodayView({
   }, [calMonth, locale]);
 
   const todayTodos = todos
-    .filter(
-      (item) =>
-        item.periodType === "day" &&
-        (item.isToday || item.dueDate === todayStr)
-    )
+    .filter((item) => isTodoActiveForToday(item, todayStr))
     .sort((a, b) => {
       if (a.status === "done" && b.status !== "done") return 1;
       if (a.status !== "done" && b.status === "done") return -1;
-      if (a.dueTime && b.dueTime) return a.dueTime.localeCompare(b.dueTime);
-      if (a.dueTime) return -1;
-      if (b.dueTime) return 1;
+      const ta = getEffectiveTimeForDate(a, todayStr);
+      const tb = getEffectiveTimeForDate(b, todayStr);
+      if (ta && tb) return ta.localeCompare(tb);
+      if (ta) return -1;
+      if (tb) return 1;
       return b.updatedAt - a.updatedAt;
     });
 
-  const overdueTodos = todos.filter(
-    (item) =>
-      item.periodType === "day" &&
-      item.status !== "done" &&
-      item.dueDate !== null &&
-      item.dueDate < todayStr
-  );
+  const overdueTodos = todos.filter((item) => isTodoOverdue(item, todayStr));
 
   const monthGoals = todos.filter(
     (item) => item.periodType === "month" && item.periodKey === monthKey
@@ -402,41 +428,89 @@ export function TodayView({
                 </span>
               </div>
               <div className="divide-y divide-rose-500/10">
-                {overdueTodos.map((item) => (
-                  <div
-                    key={item.id}
-                    className="flex items-start justify-between gap-2 px-3.5 py-2 text-xs"
-                  >
-                    <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                      <button
-                        onClick={() => onToggleTodoDone(item)}
-                        className="mt-[2px] h-4 w-4 shrink-0 rounded-full border border-rose-400/70"
-                      />
-                      <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                {overdueTodos.map((item) => {
+                  const parentOverdue =
+                    item.periodType === "day" &&
+                    item.dueDate !== null &&
+                    item.dueDate < todayStr;
+                  const overdueSubs = getOverdueSubtasks(item, todayStr);
+                  return (
+                    <div key={item.id} className="px-3.5 py-2 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                          <button
+                            onClick={() => onToggleTodoDone(item)}
+                            className="mt-[2px] h-4 w-4 shrink-0 rounded-full border border-rose-400/70"
+                          />
+                          <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                            <button
+                              onClick={() => onSelectTodo(item)}
+                              className="min-w-0 text-left leading-snug font-medium break-words text-[var(--text-primary)] hover:underline"
+                            >
+                              {item.title}
+                            </button>
+                            {parentOverdue && item.dueDate && (
+                              <span className="font-mono-meta shrink-0 text-[11px] text-rose-500">
+                                {item.dueDate}
+                              </span>
+                            )}
+                            <SubtaskCountBadge
+                              todo={item}
+                              todayStr={todayStr}
+                              expanded={expandedIds.has(`od-${item.id}`)}
+                              onToggleExpand={() => toggleExpand(`od-${item.id}`)}
+                            />
+                          </div>
+                        </div>
                         <button
-                          onClick={() => onSelectTodo(item)}
-                          className="min-w-0 text-left leading-snug font-medium break-words text-[var(--text-primary)] hover:underline"
+                          onClick={() => {
+                            const patch: Partial<{
+                              dueDate: string | null;
+                              isToday: boolean;
+                              subtasks: Subtask[];
+                            }> = { isToday: true };
+                            if (parentOverdue) {
+                              patch.dueDate = todayStr;
+                            }
+                            if (overdueSubs.length > 0) {
+                              patch.subtasks = item.subtasks.map((s) =>
+                                !s.done && s.dueDate && s.dueDate < todayStr
+                                  ? { ...s, dueDate: todayStr }
+                                  : s
+                              );
+                            }
+                            onUpdateTodo(item.id, patch);
+                          }}
+                          className="btn-secondary shrink-0 rounded px-2 py-0.5 text-[11px] font-medium"
                         >
-                          {item.title}
+                          {t.moveToToday}
                         </button>
-                        <span className="font-mono-meta shrink-0 text-[11px] text-rose-500">
-                          {item.dueDate}
-                        </span>
                       </div>
+                      {(expandedIds.has(`od-${item.id}`)
+                        ? item.subtasks.length > 0
+                        : overdueSubs.length > 0) && (
+                        <InlineSubtasksPanel
+                          todo={item}
+                          subtasksToShow={
+                            expandedIds.has(`od-${item.id}`)
+                              ? item.subtasks
+                              : overdueSubs
+                          }
+                          todayStr={todayStr}
+                          hiddenCount={
+                            expandedIds.has(`od-${item.id}`)
+                              ? 0
+                              : item.subtasks.length - overdueSubs.length
+                          }
+                          onExpandAll={() => toggleExpand(`od-${item.id}`)}
+                          onToggleSubtask={onToggleSubtask}
+                          onSelectTodo={onSelectTodo}
+                          className="ml-6"
+                        />
+                      )}
                     </div>
-                    <button
-                      onClick={() =>
-                        onUpdateTodo(item.id, {
-                          dueDate: todayStr,
-                          isToday: true,
-                        })
-                      }
-                      className="btn-secondary shrink-0 rounded px-2 py-0.5 text-[11px] font-medium"
-                    >
-                      {t.moveToToday}
-                    </button>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
@@ -465,62 +539,91 @@ export function TodayView({
                     ? projectMap.get(todo.projectId)
                     : null;
                   const isDone = todo.status === "done";
+                  const effTime = getEffectiveTimeForDate(todo, todayStr);
+                  const todaySubs = getSubtasksForDate(todo, todayStr);
+                  const isExpanded = expandedIds.has(todo.id);
+                  const shownSubs = isExpanded ? todo.subtasks : todaySubs;
 
                   return (
                     <div
                       key={todo.id}
-                      className="flex items-start gap-3 px-3.5 py-2.5 transition hover:bg-[var(--bg-hover)]"
+                      className="px-3.5 py-2.5 transition hover:bg-[var(--bg-hover)]"
                     >
-                      <button
-                        onClick={() => onToggleTodoDone(todo)}
-                        className={`mt-[2px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition ${
-                          isDone
-                            ? "border-emerald-600 bg-emerald-600 text-white"
-                            : "border-[var(--border-strong)] hover:border-[var(--text-primary)]"
-                        }`}
-                        aria-label="Toggle done"
-                      >
-                        {isDone && <Check className="h-2.5 w-2.5" />}
-                      </button>
-
-                      <button
-                        onClick={() => onSelectTodo(todo)}
-                        className="flex min-w-0 flex-1 items-start gap-2 text-left"
-                      >
-                        {todo.dueTime && (
-                          <span className="font-mono-meta mt-[2px] shrink-0 text-[11px] text-[var(--text-muted)]">
-                            {todo.dueTime}
-                          </span>
-                        )}
-                        <span
-                          className={`min-w-0 flex-1 text-[13px] leading-snug font-medium break-words ${
+                      <div className="flex items-start gap-3">
+                        <button
+                          onClick={() => onToggleTodoDone(todo)}
+                          className={`mt-[2px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition ${
                             isDone
-                              ? "text-[var(--text-muted)] line-through"
-                              : "text-[var(--text-primary)]"
+                              ? "border-emerald-600 bg-emerald-600 text-white"
+                              : "border-[var(--border-strong)] hover:border-[var(--text-primary)]"
                           }`}
+                          aria-label="Toggle done"
                         >
-                          {todo.title}
-                        </span>
-                      </button>
+                          {isDone && <Check className="h-2.5 w-2.5" />}
+                        </button>
 
-                      <div className="flex shrink-0 items-center gap-2 pt-[1px]">
-                        <SourceBadge source={todo.source} />
-                        {proj && (
-                          <span className="hidden items-center gap-1 text-[11px] text-[var(--text-muted)] sm:inline-flex">
-                            <span
-                              className="h-1.5 w-1.5 rounded-full"
-                              style={{ backgroundColor: proj.color }}
-                            />
-                            {proj.name}
+                        <button
+                          onClick={() => onSelectTodo(todo)}
+                          className="flex min-w-0 flex-1 items-start gap-2 text-left"
+                        >
+                          {effTime && (
+                            <span className="font-mono-meta mt-[2px] shrink-0 text-[11px] text-[var(--text-muted)]">
+                              {effTime}
+                            </span>
+                          )}
+                          <span
+                            className={`min-w-0 flex-1 text-[13px] leading-snug font-medium break-words ${
+                              isDone
+                                ? "text-[var(--text-muted)] line-through"
+                                : "text-[var(--text-primary)]"
+                            }`}
+                          >
+                            {todo.title}
                           </span>
-                        )}
-                        <span className="hidden sm:inline-flex">
-                          <PriorityBadge priority={todo.priority} copy={copy} />
-                        </span>
-                        <span className="hidden md:inline-flex">
-                          <StatusBadge status={todo.status} copy={copy} />
-                        </span>
+                        </button>
+
+                        <div className="flex shrink-0 items-center gap-2 pt-[1px]">
+                          <SubtaskCountBadge
+                            todo={todo}
+                            todayStr={todayStr}
+                            expanded={isExpanded}
+                            onToggleExpand={() => toggleExpand(todo.id)}
+                          />
+                          <SourceBadge source={todo.source} />
+                          {proj && (
+                            <span className="hidden items-center gap-1 text-[11px] text-[var(--text-muted)] sm:inline-flex">
+                              <span
+                                className="h-1.5 w-1.5 rounded-full"
+                                style={{ backgroundColor: proj.color }}
+                              />
+                              {proj.name}
+                            </span>
+                          )}
+                          <span className="hidden sm:inline-flex">
+                            <PriorityBadge priority={todo.priority} copy={copy} />
+                          </span>
+                          <span className="hidden md:inline-flex">
+                            <StatusBadge status={todo.status} copy={copy} />
+                          </span>
+                        </div>
                       </div>
+
+                      {shownSubs.length > 0 && (
+                        <InlineSubtasksPanel
+                          todo={todo}
+                          subtasksToShow={shownSubs}
+                          todayStr={todayStr}
+                          hiddenCount={
+                            isExpanded
+                              ? 0
+                              : todo.subtasks.length - shownSubs.length
+                          }
+                          onExpandAll={() => toggleExpand(todo.id)}
+                          onToggleSubtask={onToggleSubtask}
+                          onSelectTodo={onSelectTodo}
+                          className="ml-7"
+                        />
+                      )}
                     </div>
                   );
                 })
@@ -686,48 +789,88 @@ export function TodayView({
                   ) : (
                     displayedWeekTodos.slice(0, 6).map((item) => {
                       const done = item.status === "done";
+                      const targetDate =
+                        selectedWeekDate ||
+                        getTodoScheduledDates(item).find((d) =>
+                          weekDaySet.has(d)
+                        ) ||
+                        "";
+                      const effTime = targetDate
+                        ? getEffectiveTimeForDate(item, targetDate)
+                        : item.dueTime;
+                      const matchingSubs = targetDate
+                        ? getSubtasksForDate(item, targetDate)
+                        : [];
+                      const wkKey = `wk-${item.id}`;
+                      const isExp = expandedIds.has(wkKey);
+                      const shownSubs = isExp ? item.subtasks : matchingSubs;
+
                       return (
                         <div
                           key={item.id}
-                          className="flex items-start gap-2.5 px-3.5 py-2 text-xs transition hover:bg-[var(--bg-hover)]"
+                          className="px-3.5 py-2 text-xs transition hover:bg-[var(--bg-hover)]"
                         >
-                          <button
-                            type="button"
-                            onClick={() => onToggleTodoDone(item)}
-                            className={`mt-[2px] flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border transition ${
-                              done
-                                ? "border-emerald-600 bg-emerald-600 text-white"
-                                : "border-[var(--border-strong)] hover:border-[var(--text-primary)]"
-                            }`}
-                            aria-label="Toggle done"
-                          >
-                            {done && <Check className="h-2.5 w-2.5" />}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onSelectTodo(item)}
-                            className="flex min-w-0 flex-1 items-start gap-2 text-left"
-                          >
-                            {!selectedWeekDate && item.dueDate && (
-                              <span className="font-mono-meta mt-[1px] shrink-0 text-[10px] text-[var(--text-muted)]">
-                                {item.dueDate.slice(5)}
-                              </span>
-                            )}
-                            {item.dueTime && (
-                              <span className="font-mono-meta mt-[1px] shrink-0 text-[10px] text-[var(--text-muted)]">
-                                {item.dueTime}
-                              </span>
-                            )}
-                            <span
-                              className={`min-w-0 flex-1 leading-snug font-medium break-words ${
+                          <div className="flex items-start gap-2.5">
+                            <button
+                              type="button"
+                              onClick={() => onToggleTodoDone(item)}
+                              className={`mt-[2px] flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border transition ${
                                 done
-                                  ? "text-[var(--text-muted)] line-through"
-                                  : "text-[var(--text-primary)]"
+                                  ? "border-emerald-600 bg-emerald-600 text-white"
+                                  : "border-[var(--border-strong)] hover:border-[var(--text-primary)]"
                               }`}
+                              aria-label="Toggle done"
                             >
-                              {item.title}
-                            </span>
-                          </button>
+                              {done && <Check className="h-2.5 w-2.5" />}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onSelectTodo(item)}
+                              className="flex min-w-0 flex-1 items-start gap-2 text-left"
+                            >
+                              {!selectedWeekDate && targetDate && (
+                                <span className="font-mono-meta mt-[1px] shrink-0 text-[10px] text-[var(--text-muted)]">
+                                  {targetDate.slice(5)}
+                                </span>
+                              )}
+                              {effTime && (
+                                <span className="font-mono-meta mt-[1px] shrink-0 text-[10px] text-[var(--text-muted)]">
+                                  {effTime}
+                                </span>
+                              )}
+                              <span
+                                className={`min-w-0 flex-1 leading-snug font-medium break-words ${
+                                  done
+                                    ? "text-[var(--text-muted)] line-through"
+                                    : "text-[var(--text-primary)]"
+                                }`}
+                              >
+                                {item.title}
+                              </span>
+                            </button>
+                            <SubtaskCountBadge
+                              todo={item}
+                              todayStr={todayStr}
+                              expanded={isExp}
+                              onToggleExpand={() => toggleExpand(wkKey)}
+                            />
+                          </div>
+                          {shownSubs.length > 0 && (
+                            <InlineSubtasksPanel
+                              todo={item}
+                              subtasksToShow={shownSubs}
+                              todayStr={todayStr}
+                              hiddenCount={
+                                isExp
+                                  ? 0
+                                  : item.subtasks.length - shownSubs.length
+                              }
+                              onExpandAll={() => toggleExpand(wkKey)}
+                              onToggleSubtask={onToggleSubtask}
+                              onSelectTodo={onSelectTodo}
+                              className="ml-6"
+                            />
+                          )}
                         </div>
                       );
                     })
@@ -836,43 +979,79 @@ export function TodayView({
                       .slice(0, 4)
                       .map((item) => {
                         const done = item.status === "done";
+                        const effTime = getEffectiveTimeForDate(
+                          item,
+                          selectedMonthDate
+                        );
+                        const matchingSubs = getSubtasksForDate(
+                          item,
+                          selectedMonthDate
+                        );
+                        const moKey = `mo-${item.id}`;
+                        const isExp = expandedIds.has(moKey);
+                        const shownSubs = isExp ? item.subtasks : matchingSubs;
+
                         return (
                           <div
                             key={item.id}
-                            className="flex items-start gap-2.5 px-3.5 py-2 text-xs transition hover:bg-[var(--bg-hover)]"
+                            className="px-3.5 py-2 text-xs transition hover:bg-[var(--bg-hover)]"
                           >
-                            <button
-                              type="button"
-                              onClick={() => onToggleTodoDone(item)}
-                              className={`mt-[2px] flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border transition ${
-                                done
-                                  ? "border-emerald-600 bg-emerald-600 text-white"
-                                  : "border-[var(--border-strong)] hover:border-[var(--text-primary)]"
-                              }`}
-                              aria-label="Toggle done"
-                            >
-                              {done && <Check className="h-2.5 w-2.5" />}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onSelectTodo(item)}
-                              className="flex min-w-0 flex-1 items-start gap-2 text-left"
-                            >
-                              {item.dueTime && (
-                                <span className="font-mono-meta mt-[1px] shrink-0 text-[10px] text-[var(--text-muted)]">
-                                  {item.dueTime}
-                                </span>
-                              )}
-                              <span
-                                className={`min-w-0 flex-1 leading-snug font-medium break-words ${
+                            <div className="flex items-start gap-2.5">
+                              <button
+                                type="button"
+                                onClick={() => onToggleTodoDone(item)}
+                                className={`mt-[2px] flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border transition ${
                                   done
-                                    ? "text-[var(--text-muted)] line-through"
-                                    : "text-[var(--text-primary)]"
+                                    ? "border-emerald-600 bg-emerald-600 text-white"
+                                    : "border-[var(--border-strong)] hover:border-[var(--text-primary)]"
                                 }`}
+                                aria-label="Toggle done"
                               >
-                                {item.title}
-                              </span>
-                            </button>
+                                {done && <Check className="h-2.5 w-2.5" />}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => onSelectTodo(item)}
+                                className="flex min-w-0 flex-1 items-start gap-2 text-left"
+                              >
+                                {effTime && (
+                                  <span className="font-mono-meta mt-[1px] shrink-0 text-[10px] text-[var(--text-muted)]">
+                                    {effTime}
+                                  </span>
+                                )}
+                                <span
+                                  className={`min-w-0 flex-1 leading-snug font-medium break-words ${
+                                    done
+                                      ? "text-[var(--text-muted)] line-through"
+                                      : "text-[var(--text-primary)]"
+                                  }`}
+                                >
+                                  {item.title}
+                                </span>
+                              </button>
+                              <SubtaskCountBadge
+                                todo={item}
+                                todayStr={todayStr}
+                                expanded={isExp}
+                                onToggleExpand={() => toggleExpand(moKey)}
+                              />
+                            </div>
+                            {shownSubs.length > 0 && (
+                              <InlineSubtasksPanel
+                                todo={item}
+                                subtasksToShow={shownSubs}
+                                todayStr={todayStr}
+                                hiddenCount={
+                                  isExp
+                                    ? 0
+                                    : item.subtasks.length - shownSubs.length
+                                }
+                                onExpandAll={() => toggleExpand(moKey)}
+                                onToggleSubtask={onToggleSubtask}
+                                onSelectTodo={onSelectTodo}
+                                className="ml-6"
+                              />
+                            )}
                           </div>
                         );
                       })

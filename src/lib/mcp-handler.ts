@@ -102,7 +102,7 @@ const updateProjectArgsSchema = updateProjectSchema.extend({
 const SUBTASKS_SCHEMA = {
   type: "array",
   description:
-    "Array of subtasks. Each item requires 'title'; 'id' (auto-generated if omitted) and 'done' (defaults to false) are optional. On update_todo, pass the full desired subtasks array (preserving existing items you want to keep).",
+    "Array of subtasks. Each item requires 'title'; 'id' (auto-generated if omitted), 'done' (defaults to false), 'dueDate' (YYYY-MM-DD; pass '' to clear), and 'dueTime' (HH:mm; pass '' to clear) are optional. On update_todo, pass the full desired subtasks array (preserving existing items you want to keep).",
   items: {
     type: "object",
     properties: {
@@ -117,6 +117,16 @@ const SUBTASKS_SCHEMA = {
       done: {
         type: "boolean",
         description: "Whether the subtask is completed (defaults to false)",
+      },
+      dueDate: {
+        type: "string",
+        description:
+          "Optional independent subtask date (YYYY-MM-DD); pass '' (empty string) to clear",
+      },
+      dueTime: {
+        type: "string",
+        description:
+          "Optional independent subtask time (HH:mm); pass '' (empty string) to clear",
       },
     },
     required: ["title"],

@@ -13,6 +13,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import type { CopyBundle } from "@/lib/i18n";
+import { getSubtaskStats } from "@/lib/subtask-schedule";
 import { getLocalTodayStr, STATUS_META } from "@/lib/utils";
 import type {
   ProjectDTO,
@@ -21,6 +22,7 @@ import type {
   TodoStatus,
 } from "@/types/console";
 import { PriorityBadge, SourceBadge, StatusBadge } from "../ui/badges";
+import { InlineSubtasksPanel, SubtaskCountBadge } from "../ui/subtask-badge";
 
 export type TaskSortKey =
   | "manual"
@@ -43,6 +45,7 @@ interface TasksViewProps {
   initialProjectFilter?: string;
   onSelectTodo: (todo: TodoDTO) => void;
   onToggleTodoDone: (todo: TodoDTO) => Promise<void>;
+  onToggleSubtask: (todo: TodoDTO, subId: string) => Promise<void>;
   onChangeTodoStatus: (id: string, status: TodoStatus) => Promise<void>;
   onReorderTodos: (
     items: ReorderItemInput[],
@@ -149,6 +152,7 @@ export function TasksView({
   initialProjectFilter = "all",
   onSelectTodo,
   onToggleTodoDone,
+  onToggleSubtask,
   onChangeTodoStatus,
   onReorderTodos,
   onOpenCaptureTodo,
@@ -160,6 +164,16 @@ export function TasksView({
   );
   const [query, setQuery] = useState("");
   const [sortKey, setSortKey] = useState<TaskSortKey>("manual");
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
+
+  function toggleExpand(id: string) {
+    setExpandedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
 
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [listDropTarget, setListDropTarget] = useState<{
@@ -620,7 +634,7 @@ export function TasksView({
                         }
                       }}
                       onDragEnd={() => clearDragState()}
-                      className={`group relative flex items-start gap-2.5 px-3 py-2.5 transition hover:bg-[var(--bg-hover)] ${
+                      className={`group relative px-3 py-2.5 transition hover:bg-[var(--bg-hover)] ${
                         isDragging ? "opacity-45" : ""
                       }`}
                     >
@@ -631,91 +645,110 @@ export function TasksView({
                         <div className="pointer-events-none absolute right-0 bottom-0 left-0 z-10 h-0.5 bg-[var(--text-primary)]" />
                       )}
 
-                      <button
-                        type="button"
-                        data-ptr-ignore="true"
-                        aria-label={t.dragHandleLabel}
-                        onClick={(e) => e.stopPropagation()}
-                        onPointerDown={(e) => {
-                          if (e.pointerType !== "touch") return;
-                          e.stopPropagation();
-                          didDragRef.current = true;
-                          touchDragRef.current = { id: todo.id, mode: "list" };
-                          setDraggedId(todo.id);
-                          e.currentTarget.setPointerCapture(e.pointerId);
-                        }}
-                        onPointerMove={handleTouchPointerMove}
-                        onPointerUp={handleTouchPointerEnd}
-                        onPointerCancel={clearDragState}
-                        className="mt-[1px] shrink-0 touch-none cursor-grab rounded p-0.5 text-[var(--text-muted)] opacity-60 transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] group-hover:opacity-100 active:cursor-grabbing"
-                      >
-                        <GripVertical className="h-3.5 w-3.5" />
-                      </button>
+                      <div className="flex items-start gap-2.5">
+                        <button
+                          type="button"
+                          data-ptr-ignore="true"
+                          aria-label={t.dragHandleLabel}
+                          onClick={(e) => e.stopPropagation()}
+                          onPointerDown={(e) => {
+                            if (e.pointerType !== "touch") return;
+                            e.stopPropagation();
+                            didDragRef.current = true;
+                            touchDragRef.current = { id: todo.id, mode: "list" };
+                            setDraggedId(todo.id);
+                            e.currentTarget.setPointerCapture(e.pointerId);
+                          }}
+                          onPointerMove={handleTouchPointerMove}
+                          onPointerUp={handleTouchPointerEnd}
+                          onPointerCancel={clearDragState}
+                          className="mt-[1px] shrink-0 touch-none cursor-grab rounded p-0.5 text-[var(--text-muted)] opacity-60 transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] group-hover:opacity-100 active:cursor-grabbing"
+                        >
+                          <GripVertical className="h-3.5 w-3.5" />
+                        </button>
 
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onToggleTodoDone(todo);
-                        }}
-                        className={`mt-[2px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition ${
-                          isDone
-                            ? "border-emerald-600 bg-emerald-600 text-white"
-                            : "border-[var(--border-strong)] hover:border-[var(--text-primary)]"
-                        }`}
-                      >
-                        {isDone && <Check className="h-2.5 w-2.5" />}
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => handleSafeSelect(todo)}
-                        className="flex min-w-0 flex-1 items-start gap-1.5 text-left"
-                      >
-                        <span
-                          className={`min-w-0 text-[13px] leading-snug font-medium break-words ${
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onToggleTodoDone(todo);
+                          }}
+                          className={`mt-[2px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition ${
                             isDone
-                              ? "text-[var(--text-muted)] line-through"
-                              : "text-[var(--text-primary)]"
+                              ? "border-emerald-600 bg-emerald-600 text-white"
+                              : "border-[var(--border-strong)] hover:border-[var(--text-primary)]"
                           }`}
                         >
-                          {todo.title}
-                        </span>
-                        {todo.isToday && (
-                          <Sparkles className="mt-[3px] h-3 w-3 shrink-0 text-[var(--text-muted)]" />
-                        )}
-                      </button>
+                          {isDone && <Check className="h-2.5 w-2.5" />}
+                        </button>
 
-                      <div className="flex shrink-0 items-center gap-2 pt-[1px]">
-                        <SourceBadge source={todo.source} />
-                        {dateTag && (
+                        <button
+                          type="button"
+                          onClick={() => handleSafeSelect(todo)}
+                          className="flex min-w-0 flex-1 items-start gap-1.5 text-left"
+                        >
                           <span
-                            className={`font-mono-meta hidden text-[11px] sm:inline ${
-                              isOverdue
-                                ? "font-medium text-rose-500"
-                                : "text-[var(--text-muted)]"
+                            className={`min-w-0 text-[13px] leading-snug font-medium break-words ${
+                              isDone
+                                ? "text-[var(--text-muted)] line-through"
+                                : "text-[var(--text-primary)]"
                             }`}
                           >
-                            {dateTag}
+                            {todo.title}
                           </span>
-                        )}
-                        {proj && (
-                          <span className="hidden items-center gap-1 text-[11px] text-[var(--text-muted)] md:inline-flex">
+                          {todo.isToday && (
+                            <Sparkles className="mt-[3px] h-3 w-3 shrink-0 text-[var(--text-muted)]" />
+                          )}
+                        </button>
+
+                        <div className="flex shrink-0 items-center gap-2 pt-[1px]">
+                          <SubtaskCountBadge
+                            todo={todo}
+                            todayStr={todayStr}
+                            expanded={expandedIds.has(todo.id)}
+                            onToggleExpand={() => toggleExpand(todo.id)}
+                          />
+                          <SourceBadge source={todo.source} />
+                          {dateTag && (
                             <span
-                              className="h-1.5 w-1.5 rounded-full"
-                              style={{ backgroundColor: proj.color }}
-                            />
-                            {proj.name}
+                              className={`font-mono-meta hidden text-[11px] sm:inline ${
+                                isOverdue
+                                  ? "font-medium text-rose-500"
+                                  : "text-[var(--text-muted)]"
+                              }`}
+                            >
+                              {dateTag}
+                            </span>
+                          )}
+                          {proj && (
+                            <span className="hidden items-center gap-1 text-[11px] text-[var(--text-muted)] md:inline-flex">
+                              <span
+                                className="h-1.5 w-1.5 rounded-full"
+                                style={{ backgroundColor: proj.color }}
+                              />
+                              {proj.name}
+                            </span>
+                          )}
+                          <span className="hidden sm:inline-flex">
+                            <PriorityBadge priority={todo.priority} copy={copy} />
                           </span>
-                        )}
-                        <span className="hidden sm:inline-flex">
-                          <PriorityBadge priority={todo.priority} copy={copy} />
-                        </span>
-                        <StatusBadge status={todo.status} copy={copy} />
-                        <span className="font-mono-meta hidden w-9 text-right text-[11px] text-[var(--text-muted)] md:inline">
-                          {todo.progress}%
-                        </span>
+                          <StatusBadge status={todo.status} copy={copy} />
+                          <span className="font-mono-meta hidden w-9 text-right text-[11px] text-[var(--text-muted)] md:inline">
+                            {todo.progress}%
+                          </span>
+                        </div>
                       </div>
+
+                      {expandedIds.has(todo.id) && todo.subtasks.length > 0 && (
+                        <InlineSubtasksPanel
+                          todo={todo}
+                          subtasksToShow={todo.subtasks}
+                          todayStr={todayStr}
+                          onToggleSubtask={onToggleSubtask}
+                          onSelectTodo={handleSafeSelect}
+                          className="ml-11"
+                        />
+                      )}
                     </div>
                   );
                 })}
@@ -909,10 +942,18 @@ export function TasksView({
                                 priority={todo.priority}
                                 copy={copy}
                               />
+                              <SubtaskCountBadge
+                                todo={todo}
+                                todayStr={todayStr}
+                              />
                               <SourceBadge source={todo.source} />
-                              {(todo.dueDate || todo.periodKey) && (
+                              {(todo.dueDate ||
+                                todo.periodKey ||
+                                getSubtaskStats(todo, todayStr).nextDueDate) && (
                                 <span className="font-mono-meta text-[10px] text-[var(--text-muted)]">
-                                  {todo.dueDate || todo.periodKey}
+                                  {todo.dueDate ||
+                                    todo.periodKey ||
+                                    getSubtaskStats(todo, todayStr).nextDueDate}
                                 </span>
                               )}
                             </div>

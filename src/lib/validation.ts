@@ -50,17 +50,28 @@ const optionalProjectIdSchema = z
   .nullable()
   .optional();
 
-export const subtaskSchema = z.object({
-  id: z
-    .string()
-    .trim()
-    .min(1)
-    .max(80)
-    .optional()
-    .transform((v) => v || `sub_${crypto.randomBytes(4).toString("hex")}`),
-  title: z.string().trim().min(1).max(300),
-  done: z.boolean().optional().default(false),
-});
+export const subtaskSchema = z
+  .object({
+    id: z
+      .string()
+      .trim()
+      .min(1)
+      .max(80)
+      .optional()
+      .transform((v) => v || `sub_${crypto.randomBytes(4).toString("hex")}`),
+    title: z.string().trim().min(1).max(300),
+    done: z.boolean().optional().default(false),
+    dueDate: optionalDateSchema,
+    dueTime: optionalTimeSchema,
+  })
+  .transform((s) => {
+    const dueDate = s.dueDate ?? null;
+    return {
+      ...s,
+      dueDate,
+      dueTime: dueDate ? (s.dueTime ?? null) : null,
+    };
+  });
 
 export const createIdeaSchema = z.object({
   title: z.string().trim().min(1).max(300),

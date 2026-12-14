@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import type { CopyBundle } from "@/lib/i18n";
 import {
+  addDays,
   formatDateTime,
   getLocalTodayStr,
   getQuickDatePresets,
@@ -107,6 +108,12 @@ export function DetailDrawer({
   const [title, setTitle] = useState("");
   const [notes, setNotes] = useState("");
   const [newSubtask, setNewSubtask] = useState("");
+  const [newSubtaskDueDate, setNewSubtaskDueDate] = useState("");
+  const [newSubtaskDueTime, setNewSubtaskDueTime] = useState("");
+  const [showNewSubtaskDate, setShowNewSubtaskDate] = useState(false);
+  const [editingSubtaskDateId, setEditingSubtaskDateId] = useState<
+    string | null
+  >(null);
   const [logContent, setLogContent] = useState("");
   const [logProgress, setLogProgress] = useState<number>(0);
   const [submittingLog, setSubmittingLog] = useState(false);
@@ -166,6 +173,13 @@ export function DetailDrawer({
   }, [newSubtask, isOpen, selectedTodo?.id]);
 
   useEffect(() => {
+    setEditingSubtaskDateId(null);
+    setNewSubtaskDueDate("");
+    setNewSubtaskDueTime("");
+    setShowNewSubtaskDate(false);
+  }, [selectedTodo?.id, selectedIdea?.id]);
+
+  useEffect(() => {
     if (selectedTodo) {
       setTitle(selectedTodo.title);
       setNotes(selectedTodo.description);
@@ -190,15 +204,21 @@ export function DetailDrawer({
     setSubmittingSubtask(true);
     try {
       const wasDone = selectedTodo.status === "done";
+      const dueDate = newSubtaskDueDate || null;
       const next: Subtask[] = [
         ...selectedTodo.subtasks,
         {
           id: `sub_${Date.now().toString(36)}`,
           title: newSubtask.trim(),
           done: false,
+          dueDate,
+          dueTime: dueDate ? newSubtaskDueTime || null : null,
         },
       ];
       setNewSubtask("");
+      setNewSubtaskDueDate("");
+      setNewSubtaskDueTime("");
+      setShowNewSubtaskDate(false);
       await onUpdateTodo(selectedTodo.id, { subtasks: next });
       if (wasDone) {
         toast(
@@ -235,6 +255,25 @@ export function DetailDrawer({
   async function handleRemoveSubtask(subId: string) {
     if (!selectedTodo) return;
     const next = selectedTodo.subtasks.filter((s) => s.id !== subId);
+    if (editingSubtaskDateId === subId) {
+      setEditingSubtaskDateId(null);
+    }
+    await onUpdateTodo(selectedTodo.id, { subtasks: next });
+  }
+
+  async function handleUpdateSubtaskSchedule(
+    subId: string,
+    dueDate: string | null,
+    dueTime: string | null
+  ) {
+    if (!selectedTodo) return;
+    const normalizedDate = dueDate || null;
+    const normalizedTime = normalizedDate ? dueTime || null : null;
+    const next = selectedTodo.subtasks.map((s) =>
+      s.id === subId
+        ? { ...s, dueDate: normalizedDate, dueTime: normalizedTime }
+        : s
+    );
     await onUpdateTodo(selectedTodo.id, { subtasks: next });
   }
 
@@ -532,6 +571,7 @@ export function DetailDrawer({
                               onUpdateTodo(selectedTodo.id, {
                                 dueDate: null,
                                 dueTime: null,
+                                periodKey: null,
                               })
                             }
                             className="rounded-md border border-[var(--border-hairline)] px-2 py-0.5 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -541,20 +581,39 @@ export function DetailDrawer({
                         </div>
 
                         <div className="grid grid-cols-2 gap-2">
-                          <label className="flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs">
+                          <div className="flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs">
                             <Calendar className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
                             <input
                               type="date"
                               value={selectedTodo.dueDate || ""}
-                              onChange={(e) =>
+                              onChange={(e) => {
+                                const v = e.target.value || null;
                                 onUpdateTodo(selectedTodo.id, {
-                                  dueDate: e.target.value || null,
-                                })
-                              }
-                              className="font-mono-meta w-full bg-transparent text-xs text-[var(--text-primary)] outline-none"
+                                  dueDate: v,
+                                  periodKey: v,
+                                  ...(v ? {} : { dueTime: null }),
+                                });
+                              }}
+                              className="font-mono-meta min-w-0 flex-1 bg-transparent text-xs text-[var(--text-primary)] outline-none"
                             />
-                          </label>
-                          <label className="flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs">
+                            {selectedTodo.dueDate && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onUpdateTodo(selectedTodo.id, {
+                                    dueDate: null,
+                                    dueTime: null,
+                                    periodKey: null,
+                                  })
+                                }
+                                aria-label={isZh ? "清除日期" : "Clear date"}
+                                className="shrink-0 rounded p-0.5 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2.5 py-1.5 text-xs">
                             <Clock className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />
                             <input
                               type="time"
@@ -564,9 +623,23 @@ export function DetailDrawer({
                                   dueTime: e.target.value || null,
                                 })
                               }
-                              className="font-mono-meta w-full bg-transparent text-xs text-[var(--text-primary)] outline-none"
+                              className="font-mono-meta min-w-0 flex-1 bg-transparent text-xs text-[var(--text-primary)] outline-none"
                             />
-                          </label>
+                            {selectedTodo.dueTime && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onUpdateTodo(selectedTodo.id, {
+                                    dueTime: null,
+                                  })
+                                }
+                                aria-label={isZh ? "清除时间" : "Clear time"}
+                                className="shrink-0 rounded p-0.5 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                              >
+                                <X className="h-3 w-3" />
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </>
                     )}
@@ -680,77 +753,323 @@ export function DetailDrawer({
                       </span>
                     </div>
                     <div className="divide-y divide-[var(--border-hairline)] rounded-lg border border-[var(--border-hairline)]">
-                      {selectedTodo.subtasks.map((sub) => (
-                        <div
-                          key={sub.id}
-                          className="group flex items-start justify-between px-3 py-2"
-                        >
+                      {selectedTodo.subtasks.map((sub) => {
+                        const subDate = sub.dueDate || "";
+                        const subTime = sub.dueTime || "";
+                        const isOverdueSub =
+                          !sub.done && Boolean(subDate) && subDate < todayStr;
+                        const isDueTodaySub = !sub.done && subDate === todayStr;
+                        const isEditingDate = editingSubtaskDateId === sub.id;
+
+                        return (
+                          <div key={sub.id} className="group px-3 py-2">
+                            <div className="flex items-start justify-between gap-2">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleSubtask(sub.id)}
+                                className="flex min-w-0 flex-1 items-start gap-2.5 text-left"
+                              >
+                                <span
+                                  className={`mt-[1px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition ${
+                                    sub.done
+                                      ? "border-emerald-600 bg-emerald-600 text-white"
+                                      : "border-[var(--border-strong)]"
+                                  }`}
+                                >
+                                  {sub.done && <Check className="h-2.5 w-2.5" />}
+                                </span>
+                                <span
+                                  className={`min-w-0 flex-1 text-xs leading-snug break-words ${
+                                    sub.done
+                                      ? "text-[var(--text-muted)] line-through"
+                                      : "text-[var(--text-primary)]"
+                                  }`}
+                                >
+                                  {sub.title}
+                                </span>
+                              </button>
+
+                              <div className="mt-[1px] flex shrink-0 items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setEditingSubtaskDateId((prev) =>
+                                      prev === sub.id ? null : sub.id
+                                    )
+                                  }
+                                  title={
+                                    isZh
+                                      ? "设置子任务日期/时间"
+                                      : "Set subtask date/time"
+                                  }
+                                  className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] transition ${
+                                    subDate
+                                      ? isOverdueSub
+                                        ? "bg-rose-500/10 font-medium text-rose-500"
+                                        : isDueTodaySub
+                                          ? "bg-sky-500/10 font-medium text-sky-600 dark:text-sky-400"
+                                          : "bg-[var(--bg-sidebar)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                                      : isEditingDate
+                                        ? "bg-[var(--bg-active)] text-[var(--text-primary)]"
+                                        : "text-[var(--text-muted)] opacity-75 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:opacity-0 md:group-hover:opacity-100"
+                                  }`}
+                                >
+                                  <Calendar className="h-3 w-3 shrink-0" />
+                                  {subDate && (
+                                    <span className="font-mono-meta">
+                                      {subDate.slice(5)}
+                                      {subTime ? ` ${subTime}` : ""}
+                                    </span>
+                                  )}
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveSubtask(sub.id)}
+                                  className="rounded p-0.5 text-[var(--text-muted)] opacity-75 transition hover:text-rose-500 md:opacity-0 md:group-hover:opacity-100"
+                                >
+                                  <X className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </div>
+
+                            {isEditingDate && (
+                              <div className="mt-2 ml-6 space-y-2 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-sidebar)] p-2">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleUpdateSubtaskSchedule(
+                                        sub.id,
+                                        todayStr,
+                                        subTime || null
+                                      )
+                                    }
+                                    className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                                      subDate === todayStr
+                                        ? "border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)]"
+                                        : "border-[var(--border-hairline)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                                    }`}
+                                  >
+                                    {isZh ? "今天" : "Today"}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleUpdateSubtaskSchedule(
+                                        sub.id,
+                                        addDays(todayStr, 1),
+                                        subTime || null
+                                      )
+                                    }
+                                    className={`rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                                      subDate === addDays(todayStr, 1)
+                                        ? "border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)]"
+                                        : "border-[var(--border-hairline)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                                    }`}
+                                  >
+                                    {isZh ? "明天" : "Tomorrow"}
+                                  </button>
+                                  {(subDate || subTime) && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void handleUpdateSubtaskSchedule(
+                                          sub.id,
+                                          null,
+                                          null
+                                        )
+                                      }
+                                      className="rounded border border-[var(--border-hairline)] px-2 py-0.5 text-[10px] text-rose-500 transition hover:border-rose-500/40 hover:bg-rose-500/10"
+                                    >
+                                      {isZh ? "清空时间" : "Clear"}
+                                    </button>
+                                  )}
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-1.5">
+                                  <div className="flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px]">
+                                    <Calendar className="h-3 w-3 shrink-0 text-[var(--text-muted)]" />
+                                    <input
+                                      type="date"
+                                      value={subDate}
+                                      onChange={(e) => {
+                                        const v = e.target.value || null;
+                                        void handleUpdateSubtaskSchedule(
+                                          sub.id,
+                                          v,
+                                          v ? subTime || null : null
+                                        );
+                                      }}
+                                      className="font-mono-meta min-w-0 flex-1 bg-transparent text-[11px] text-[var(--text-primary)] outline-none"
+                                    />
+                                    {subDate && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void handleUpdateSubtaskSchedule(
+                                            sub.id,
+                                            null,
+                                            null
+                                          )
+                                        }
+                                        aria-label={
+                                          isZh ? "清除日期" : "Clear date"
+                                        }
+                                        className="shrink-0 rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                                      >
+                                        <X className="h-2.5 w-2.5" />
+                                      </button>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-2 py-1 text-[11px]">
+                                    <Clock className="h-3 w-3 shrink-0 text-[var(--text-muted)]" />
+                                    <input
+                                      type="time"
+                                      value={subTime}
+                                      onChange={(e) => {
+                                        const tVal = e.target.value || null;
+                                        void handleUpdateSubtaskSchedule(
+                                          sub.id,
+                                          subDate || (tVal ? todayStr : null),
+                                          tVal
+                                        );
+                                      }}
+                                      className="font-mono-meta min-w-0 flex-1 bg-transparent text-[11px] text-[var(--text-primary)] outline-none"
+                                    />
+                                    {subTime && (
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void handleUpdateSubtaskSchedule(
+                                            sub.id,
+                                            subDate || null,
+                                            null
+                                          )
+                                        }
+                                        aria-label={
+                                          isZh ? "清除时间" : "Clear time"
+                                        }
+                                        className="shrink-0 rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                                      >
+                                        <X className="h-2.5 w-2.5" />
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+
+                      <form onSubmit={handleAddSubtask} className="px-3 py-1.5">
+                        <div className="flex items-start gap-1.5">
+                          <textarea
+                            ref={subtaskInputRef}
+                            rows={1}
+                            value={newSubtask}
+                            disabled={submittingSubtask}
+                            onChange={(e) =>
+                              setNewSubtask(
+                                e.target.value.replace(/\r?\n/g, " ")
+                              )
+                            }
+                            onKeyDown={(e) => {
+                              if (
+                                e.key === "Enter" &&
+                                !e.shiftKey &&
+                                !e.nativeEvent.isComposing
+                              ) {
+                                e.preventDefault();
+                                void handleAddSubtask(e);
+                              }
+                            }}
+                            placeholder={isZh ? "添加子任务..." : "Add subtask..."}
+                            className="max-h-30 flex-1 resize-none overflow-y-auto bg-transparent py-1 text-xs leading-snug break-words text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none disabled:opacity-60"
+                          />
                           <button
                             type="button"
-                            onClick={() => handleToggleSubtask(sub.id)}
-                            className="flex min-w-0 flex-1 items-start gap-2.5 text-left"
+                            onClick={() =>
+                              setShowNewSubtaskDate((prev) => !prev)
+                            }
+                            title={
+                              isZh
+                                ? "为新子任务指定日期/时间"
+                                : "Set date/time for new subtask"
+                            }
+                            className={`mt-0.5 shrink-0 rounded p-1 transition ${
+                              newSubtaskDueDate || showNewSubtaskDate
+                                ? "bg-[var(--bg-active)] text-[var(--text-primary)]"
+                                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                            }`}
                           >
-                            <span
-                              className={`mt-[1px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition ${
-                                sub.done
-                                  ? "border-emerald-600 bg-emerald-600 text-white"
-                                  : "border-[var(--border-strong)]"
-                              }`}
-                            >
-                              {sub.done && <Check className="h-2.5 w-2.5" />}
-                            </span>
-                            <span
-                              className={`min-w-0 flex-1 text-xs leading-snug break-words ${
-                                sub.done
-                                  ? "text-[var(--text-muted)] line-through"
-                                  : "text-[var(--text-primary)]"
-                              }`}
-                            >
-                              {sub.title}
-                            </span>
+                            <Calendar className="h-3.5 w-3.5" />
                           </button>
                           <button
-                            type="button"
-                            onClick={() => handleRemoveSubtask(sub.id)}
-                            className="mt-[1px] ml-2 shrink-0 text-[var(--text-muted)] opacity-75 transition hover:text-rose-500 md:opacity-0 md:group-hover:opacity-100"
+                            type="submit"
+                            disabled={!newSubtask.trim() || submittingSubtask}
+                            className="mt-0.5 shrink-0 rounded p-1 text-[var(--text-muted)] transition hover:text-[var(--text-primary)] disabled:opacity-35"
                           >
-                            <X className="h-3.5 w-3.5" />
+                            <Plus className="h-3.5 w-3.5" />
                           </button>
                         </div>
-                      ))}
 
-                      <form
-                        onSubmit={handleAddSubtask}
-                        className="flex items-start gap-2 px-3 py-1.5"
-                      >
-                        <textarea
-                          ref={subtaskInputRef}
-                          rows={1}
-                          value={newSubtask}
-                          disabled={submittingSubtask}
-                          onChange={(e) =>
-                            setNewSubtask(e.target.value.replace(/\r?\n/g, " "))
-                          }
-                          onKeyDown={(e) => {
-                            if (
-                              e.key === "Enter" &&
-                              !e.shiftKey &&
-                              !e.nativeEvent.isComposing
-                            ) {
-                              e.preventDefault();
-                              void handleAddSubtask(e);
-                            }
-                          }}
-                          placeholder={isZh ? "添加子任务..." : "Add subtask..."}
-                          className="max-h-30 flex-1 resize-none overflow-y-auto bg-transparent py-1 text-xs leading-snug break-words text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none disabled:opacity-60"
-                        />
-                        <button
-                          type="submit"
-                          disabled={!newSubtask.trim() || submittingSubtask}
-                          className="mt-0.5 shrink-0 rounded p-1 text-[var(--text-muted)] transition hover:text-[var(--text-primary)] disabled:opacity-35"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                        </button>
+                        {(showNewSubtaskDate || newSubtaskDueDate) && (
+                          <div className="mt-1.5 grid grid-cols-2 gap-1.5 pb-1">
+                            <div className="flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-sidebar)] px-2 py-1 text-[11px]">
+                              <Calendar className="h-3 w-3 shrink-0 text-[var(--text-muted)]" />
+                              <input
+                                type="date"
+                                value={newSubtaskDueDate}
+                                onChange={(e) => {
+                                  const v = e.target.value;
+                                  setNewSubtaskDueDate(v);
+                                  if (!v) setNewSubtaskDueTime("");
+                                }}
+                                className="font-mono-meta min-w-0 flex-1 bg-transparent text-[11px] text-[var(--text-primary)] outline-none"
+                              />
+                              {newSubtaskDueDate && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setNewSubtaskDueDate("");
+                                    setNewSubtaskDueTime("");
+                                  }}
+                                  aria-label={isZh ? "清除日期" : "Clear date"}
+                                  className="shrink-0 rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                                >
+                                  <X className="h-2.5 w-2.5" />
+                                </button>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-sidebar)] px-2 py-1 text-[11px]">
+                              <Clock className="h-3 w-3 shrink-0 text-[var(--text-muted)]" />
+                              <input
+                                type="time"
+                                value={newSubtaskDueTime}
+                                onChange={(e) => {
+                                  const tVal = e.target.value;
+                                  setNewSubtaskDueTime(tVal);
+                                  if (tVal && !newSubtaskDueDate) {
+                                    setNewSubtaskDueDate(todayStr);
+                                  }
+                                }}
+                                className="font-mono-meta min-w-0 flex-1 bg-transparent text-[11px] text-[var(--text-primary)] outline-none"
+                              />
+                              {newSubtaskDueTime && (
+                                <button
+                                  type="button"
+                                  onClick={() => setNewSubtaskDueTime("")}
+                                  aria-label={isZh ? "清除时间" : "Clear time"}
+                                  className="shrink-0 rounded p-0.5 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                                >
+                                  <X className="h-2.5 w-2.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
                       </form>
                     </div>
                   </div>
