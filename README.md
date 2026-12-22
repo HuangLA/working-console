@@ -13,6 +13,7 @@
 [![OAuth 2.1](https://img.shields.io/badge/OAuth%202.1-PKCE%20%2B%20DCR-6366f1?style=flat-square)](#标准-oauth-21-远程连接)
 [![PWA Ready](https://img.shields.io/badge/PWA-iOS%20%26%20Android-18181b?style=flat-square)](#agent-bridge--移动端-pwa)
 [![Docker](https://img.shields.io/badge/Docker-Self--Hosted-2496ED?style=flat-square&logo=docker)](#nas--docker-自托管部署)
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg?style=flat-square)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
 
 <p>
   <a href="#核心特性">核心特性</a> ·
@@ -229,3 +230,9 @@ personal-working-console/
 ├── Dockerfile
 └── docker-compose.yml
 ```
+
+---
+
+## License / 许可协议
+
+本项目采用 **[MIT + NO CLAUDE License (`MITNC-1.0`)](LICENSE)**（`SPDX-License-Identifier: LicenseRef-MITNC-1.0`）：除 Anthropic, PBC 及其关联方、代理、爬虫、训练/评测管道与相关 AI 系统（Claude 等）外，其他所有个人与组织均享有类似 MIT 的宽松使用、修改与分发权限。详情请参阅 [LICENSE](LICENSE)。
