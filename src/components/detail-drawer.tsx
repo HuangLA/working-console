@@ -9,6 +9,7 @@ import {
   Check,
   Clock,
   Loader2,
+  Pencil,
   Pin,
   Plus,
   Send,
@@ -114,6 +115,8 @@ export function DetailDrawer({
   const [editingSubtaskDateId, setEditingSubtaskDateId] = useState<
     string | null
   >(null);
+  const [editingSubtaskId, setEditingSubtaskId] = useState<string | null>(null);
+  const [editingSubtaskTitle, setEditingSubtaskTitle] = useState("");
   const [logContent, setLogContent] = useState("");
   const [logProgress, setLogProgress] = useState<number>(0);
   const [submittingLog, setSubmittingLog] = useState(false);
@@ -122,10 +125,12 @@ export function DetailDrawer({
   const submittingLogRef = useRef(false);
   const submittingSubtaskRef = useRef(false);
   const pendingLogReqIdRef = useRef<string | null>(null);
+  const subtaskEditActionRef = useRef<"idle" | "saving" | "canceling">("idle");
   const logInputRef = useRef<HTMLTextAreaElement>(null);
   const titleInputRef = useRef<HTMLTextAreaElement>(null);
   const notesInputRef = useRef<HTMLTextAreaElement>(null);
   const subtaskInputRef = useRef<HTMLTextAreaElement>(null);
+  const editSubtaskInputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     const el = logInputRef.current;
@@ -174,10 +179,31 @@ export function DetailDrawer({
 
   useEffect(() => {
     setEditingSubtaskDateId(null);
+    setEditingSubtaskId(null);
+    setEditingSubtaskTitle("");
+    subtaskEditActionRef.current = "idle";
     setNewSubtaskDueDate("");
     setNewSubtaskDueTime("");
     setShowNewSubtaskDate(false);
   }, [selectedTodo?.id, selectedIdea?.id]);
+
+  useEffect(() => {
+    if (!editingSubtaskId) return;
+    const el = editSubtaskInputRef.current;
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [editingSubtaskId]);
+
+  useEffect(() => {
+    if (!editingSubtaskId) return;
+    const el = editSubtaskInputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [editingSubtaskTitle, editingSubtaskId]);
 
   useEffect(() => {
     if (selectedTodo) {
@@ -258,7 +284,45 @@ export function DetailDrawer({
     if (editingSubtaskDateId === subId) {
       setEditingSubtaskDateId(null);
     }
+    if (editingSubtaskId === subId) {
+      subtaskEditActionRef.current = "canceling";
+      setEditingSubtaskId(null);
+      setEditingSubtaskTitle("");
+    }
     await onUpdateTodo(selectedTodo.id, { subtasks: next });
+  }
+
+  function startEditSubtask(sub: Subtask) {
+    subtaskEditActionRef.current = "idle";
+    setEditingSubtaskId(sub.id);
+    setEditingSubtaskTitle(sub.title);
+  }
+
+  function cancelEditSubtask() {
+    subtaskEditActionRef.current = "canceling";
+    setEditingSubtaskId(null);
+    setEditingSubtaskTitle("");
+  }
+
+  async function commitEditSubtask(subId: string) {
+    if (subtaskEditActionRef.current !== "idle") return;
+    subtaskEditActionRef.current = "saving";
+    const trimmed = editingSubtaskTitle.trim();
+    setEditingSubtaskId(null);
+    setEditingSubtaskTitle("");
+    const existing = selectedTodo?.subtasks.find((s) => s.id === subId);
+    if (!selectedTodo || !existing || !trimmed || trimmed === existing.title) {
+      subtaskEditActionRef.current = "idle";
+      return;
+    }
+    const next = selectedTodo.subtasks.map((s) =>
+      s.id === subId ? { ...s, title: trimmed } : s
+    );
+    try {
+      await onUpdateTodo(selectedTodo.id, { subtasks: next });
+    } finally {
+      subtaskEditActionRef.current = "idle";
+    }
   }
 
   async function handleUpdateSubtaskSchedule(
@@ -760,16 +824,24 @@ export function DetailDrawer({
                           !sub.done && Boolean(subDate) && subDate < todayStr;
                         const isDueTodaySub = !sub.done && subDate === todayStr;
                         const isEditingDate = editingSubtaskDateId === sub.id;
+                        const isEditingTitle = editingSubtaskId === sub.id;
 
                         return (
                           <div key={sub.id} className="group px-3 py-2">
                             <div className="flex items-start justify-between gap-2">
-                              <button
-                                type="button"
-                                onClick={() => handleToggleSubtask(sub.id)}
-                                className="flex min-w-0 flex-1 items-start gap-2.5 text-left"
-                              >
-                                <span
+                              <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleSubtask(sub.id)}
+                                  aria-label={
+                                    sub.done
+                                      ? isZh
+                                        ? `标记子任务为未完成：${sub.title}`
+                                        : `Mark subtask incomplete: ${sub.title}`
+                                      : isZh
+                                        ? `标记子任务为已完成：${sub.title}`
+                                        : `Mark subtask complete: ${sub.title}`
+                                  }
                                   className={`mt-[1px] flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition ${
                                     sub.done
                                       ? "border-emerald-600 bg-emerald-600 text-white"
@@ -777,59 +849,143 @@ export function DetailDrawer({
                                   }`}
                                 >
                                   {sub.done && <Check className="h-2.5 w-2.5" />}
-                                </span>
-                                <span
-                                  className={`min-w-0 flex-1 text-xs leading-snug break-words ${
-                                    sub.done
-                                      ? "text-[var(--text-muted)] line-through"
-                                      : "text-[var(--text-primary)]"
-                                  }`}
-                                >
-                                  {sub.title}
-                                </span>
-                              </button>
+                                </button>
+                                <div className="min-w-0 flex-1">
+                                  {isEditingTitle ? (
+                                    <textarea
+                                      ref={editSubtaskInputRef}
+                                      rows={1}
+                                      value={editingSubtaskTitle}
+                                      onChange={(e) =>
+                                        setEditingSubtaskTitle(
+                                          e.target.value.replace(/\r?\n/g, " ")
+                                        )
+                                      }
+                                      onBlur={() =>
+                                        void commitEditSubtask(sub.id)
+                                      }
+                                      onKeyDown={(e) => {
+                                        if (
+                                          e.key === "Enter" &&
+                                          !e.nativeEvent.isComposing
+                                        ) {
+                                          e.preventDefault();
+                                          void commitEditSubtask(sub.id);
+                                        } else if (e.key === "Escape") {
+                                          e.preventDefault();
+                                          cancelEditSubtask();
+                                        }
+                                      }}
+                                      aria-label={
+                                        isZh ? "编辑子任务标题" : "Edit subtask title"
+                                      }
+                                      className="w-full min-w-0 resize-none overflow-hidden rounded border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-1.5 py-0.5 text-xs leading-snug break-words text-[var(--text-primary)] outline-none"
+                                    />
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => startEditSubtask(sub)}
+                                      title={
+                                        isZh
+                                          ? "点击编辑子任务"
+                                          : "Click to edit subtask"
+                                      }
+                                      className={`-mx-0.5 w-full min-w-0 flex-1 cursor-text rounded px-0.5 text-left text-xs leading-snug break-words transition hover:bg-[var(--bg-hover)] ${
+                                        sub.done
+                                          ? "text-[var(--text-muted)] line-through"
+                                          : "text-[var(--text-primary)]"
+                                      }`}
+                                    >
+                                      {sub.title}
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
 
                               <div className="mt-[1px] flex shrink-0 items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setEditingSubtaskDateId((prev) =>
-                                      prev === sub.id ? null : sub.id
-                                    )
-                                  }
-                                  title={
-                                    isZh
-                                      ? "设置子任务日期/时间"
-                                      : "Set subtask date/time"
-                                  }
-                                  className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] transition ${
-                                    subDate
-                                      ? isOverdueSub
-                                        ? "bg-rose-500/10 font-medium text-rose-500"
-                                        : isDueTodaySub
-                                          ? "bg-sky-500/10 font-medium text-sky-600 dark:text-sky-400"
-                                          : "bg-[var(--bg-sidebar)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                                      : isEditingDate
-                                        ? "bg-[var(--bg-active)] text-[var(--text-primary)]"
-                                        : "text-[var(--text-muted)] opacity-75 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:opacity-0 md:group-hover:opacity-100"
-                                  }`}
-                                >
-                                  <Calendar className="h-3 w-3 shrink-0" />
-                                  {subDate && (
-                                    <span className="font-mono-meta">
-                                      {subDate.slice(5)}
-                                      {subTime ? ` ${subTime}` : ""}
-                                    </span>
-                                  )}
-                                </button>
+                                {isEditingTitle ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onMouseDown={(e) => e.preventDefault()}
+                                      onClick={() =>
+                                        void commitEditSubtask(sub.id)
+                                      }
+                                      title={isZh ? "保存" : "Save"}
+                                      aria-label={isZh ? "保存子任务" : "Save subtask"}
+                                      className="rounded p-0.5 text-emerald-600 transition hover:bg-emerald-500/10 dark:text-emerald-400"
+                                    >
+                                      <Check className="h-3.5 w-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onMouseDown={(e) => e.preventDefault()}
+                                      onClick={cancelEditSubtask}
+                                      title={isZh ? "取消" : "Cancel"}
+                                      aria-label={isZh ? "取消编辑" : "Cancel edit"}
+                                      className="rounded p-0.5 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                                    >
+                                      <X className="h-3.5 w-3.5" />
+                                    </button>
+                                  </>
+                                ) : (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => startEditSubtask(sub)}
+                                      title={
+                                        isZh ? "编辑子任务" : "Edit subtask"
+                                      }
+                                      aria-label={
+                                        isZh ? "编辑子任务" : "Edit subtask"
+                                      }
+                                      className="rounded p-0.5 text-[var(--text-muted)] opacity-75 transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:opacity-0 md:group-hover:opacity-100"
+                                    >
+                                      <Pencil className="h-3 w-3" />
+                                    </button>
 
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveSubtask(sub.id)}
-                                  className="rounded p-0.5 text-[var(--text-muted)] opacity-75 transition hover:text-rose-500 md:opacity-0 md:group-hover:opacity-100"
-                                >
-                                  <X className="h-3.5 w-3.5" />
-                                </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setEditingSubtaskDateId((prev) =>
+                                          prev === sub.id ? null : sub.id
+                                        )
+                                      }
+                                      title={
+                                        isZh
+                                          ? "设置子任务日期/时间"
+                                          : "Set subtask date/time"
+                                      }
+                                      className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] transition ${
+                                        subDate
+                                          ? isOverdueSub
+                                            ? "bg-rose-500/10 font-medium text-rose-500"
+                                            : isDueTodaySub
+                                              ? "bg-sky-500/10 font-medium text-sky-600 dark:text-sky-400"
+                                              : "bg-[var(--bg-sidebar)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                                          : isEditingDate
+                                            ? "bg-[var(--bg-active)] text-[var(--text-primary)]"
+                                            : "text-[var(--text-muted)] opacity-75 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] md:opacity-0 md:group-hover:opacity-100"
+                                      }`}
+                                    >
+                                      <Calendar className="h-3 w-3 shrink-0" />
+                                      {subDate && (
+                                        <span className="font-mono-meta">
+                                          {subDate.slice(5)}
+                                          {subTime ? ` ${subTime}` : ""}
+                                        </span>
+                                      )}
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => handleRemoveSubtask(sub.id)}
+                                      className="rounded p-0.5 text-[var(--text-muted)] opacity-75 transition hover:text-rose-500 md:opacity-0 md:group-hover:opacity-100"
+                                    >
+                                      <X className="h-3.5 w-3.5" />
+                                    </button>
+                                  </>
+                                )}
                               </div>
                             </div>
 
