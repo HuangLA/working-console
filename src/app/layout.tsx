@@ -55,7 +55,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="zh-CN" suppressHydrationWarning>
-      <body className="min-h-dvh antialiased selection:bg-zinc-900/12 selection:text-zinc-900 dark:selection:bg-white/15 dark:selection:text-white">
+      <body className="min-h-dvh antialiased">
         <ThemeProvider>
           <ToastProvider>{children}</ToastProvider>
         </ThemeProvider>

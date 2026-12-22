@@ -644,7 +644,7 @@ curl -s -X POST "${origin}/api/v1/ideas" \\
           </div>
         </div>
 
-        <div className="relative rounded-md border border-[var(--border-hairline)] bg-zinc-950 p-4 text-zinc-100 selection:bg-sky-400/35 selection:text-white dark:selection:bg-sky-400/35 dark:selection:text-white">
+        <div className="code-block-dark relative rounded-md border border-[var(--border-hairline)] bg-zinc-950 p-4 text-zinc-100">
           <button
             onClick={() => copyText("snippet", activeSnippet)}
             className="absolute top-3 right-3 inline-flex items-center gap-1 rounded border border-white/15 bg-white/10 px-2.5 py-1 text-[11px] text-zinc-200 transition hover:bg-white/20"
@@ -656,7 +656,7 @@ curl -s -X POST "${origin}/api/v1/ideas" \\
             )}
             {t.copyConfig}
           </button>
-          <pre className="font-mono-meta overflow-x-auto pr-20 text-xs leading-relaxed text-zinc-300 selection:bg-sky-400/35 selection:text-white dark:selection:bg-sky-400/35 dark:selection:text-white">
+          <pre className="code-block-dark font-mono-meta overflow-x-auto pr-20 text-xs leading-relaxed text-zinc-300">
             {activeSnippet}
           </pre>
         </div>
@@ -722,7 +722,7 @@ curl -s -X POST "${origin}/api/v1/ideas" \\
         )}
 
         {testOutput && (
-          <pre className="font-mono-meta mt-3 max-h-52 overflow-auto rounded-md bg-zinc-950 p-3 text-[11px] text-emerald-300 selection:bg-sky-400/35 selection:text-white dark:selection:bg-sky-400/35 dark:selection:text-white">
+          <pre className="code-block-dark font-mono-meta mt-3 max-h-52 overflow-auto rounded-md bg-zinc-950 p-3 text-[11px] text-emerald-300">
             {testOutput}
           </pre>
         )}
