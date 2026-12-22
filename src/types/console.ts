@@ -105,6 +105,27 @@ export interface ApiTokenDTO {
   createdAt: number;
 }
 
+export type OAuthConnectionStatus =
+  | "active"
+  | "access_expired"
+  | "refresh_expired"
+  | "revoked";
+
+export interface OAuthConnectionDTO {
+  id: string;
+  clientId: string;
+  clientName: string;
+  authMethod: string;
+  scope: string;
+  resource: string | null;
+  status: OAuthConnectionStatus;
+  accessExpiresAt: number;
+  refreshExpiresAt: number | null;
+  revokedAt: number | null;
+  lastUsedAt: number | null;
+  createdAt: number;
+}
+
 export interface AgentAuditLogDTO {
   id: string;
   tokenId: string | null;

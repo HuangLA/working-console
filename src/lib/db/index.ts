@@ -201,11 +201,14 @@ function bootstrapSchema(sqlite: Database.Database): void {
   );
   ensureColumn(sqlite, "todos", "period_key", "TEXT");
   ensureColumn(sqlite, "todos", "sort_order", "INTEGER NOT NULL DEFAULT 0");
+  ensureColumn(sqlite, "oauth_tokens", "prev_access_token_hash", "TEXT");
+  ensureColumn(sqlite, "oauth_tokens", "prev_access_expires_at", "INTEGER");
 
   sqlite.exec(`
     CREATE INDEX IF NOT EXISTS idx_todos_due_date ON todos(due_date);
     CREATE INDEX IF NOT EXISTS idx_todos_period ON todos(period_type, period_key);
     CREATE INDEX IF NOT EXISTS idx_todos_sort_order ON todos(sort_order ASC, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_oauth_tokens_prev_access ON oauth_tokens(prev_access_token_hash);
   `);
 
   const sortOrderMigrated = sqlite

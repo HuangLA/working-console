@@ -133,6 +133,8 @@ export const oauthTokens = sqliteTable("oauth_tokens", {
   clientId: text("client_id").notNull(),
   clientName: text("client_name").notNull().default("MCP Client"),
   accessTokenHash: text("access_token_hash").notNull().unique(),
+  prevAccessTokenHash: text("prev_access_token_hash"),
+  prevAccessExpiresAt: integer("prev_access_expires_at"),
   refreshTokenHash: text("refresh_token_hash").unique(),
   scope: text("scope").notNull().default("mcp:read mcp:write"),
   resource: text("resource"),

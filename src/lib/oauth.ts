@@ -3,10 +3,15 @@ import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { hashApiToken } from "./auth";
 import { getDb, getSqlite } from "./db";
 import { oauthClients, oauthCodes, oauthTokens } from "./db/schema";
-import type { TokenScope } from "@/types/console";
+import type {
+  OAuthConnectionDTO,
+  OAuthConnectionStatus,
+  TokenScope,
+} from "@/types/console";
 
-export const OAUTH_ACCESS_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
-export const OAUTH_REFRESH_TTL_MS = 90 * 24 * 60 * 60 * 1000; // 90 days
+export const OAUTH_ACCESS_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+export const OAUTH_REFRESH_TTL_MS = 180 * 24 * 60 * 60 * 1000; // 180 days sliding
+export const OAUTH_PREV_ACCESS_GRACE_MS = 5 * 60 * 1000; // 5 minutes grace window
 export const OAUTH_CODE_TTL_MS = 5 * 60 * 1000; // 5 minutes
 export const OAUTH_SUPPORTED_SCOPES = ["mcp:read", "mcp:write"] as const;
 
@@ -636,17 +641,26 @@ export function refreshOAuthToken(input: {
     : tokenRow.scope;
 
   const nextAccessToken = `pwc_oat_${crypto.randomBytes(32).toString("hex")}`;
-  const nextRefreshToken = `pwc_ort_${crypto.randomBytes(32).toString("hex")}`;
+  const keptRefreshToken = input.refreshToken.trim();
 
-  const rotated = sqlite
+  // Keep the existing refresh_token valid (sliding expiration) so clients like Google/Gemini
+  // that may retry refreshes concurrently or retain the original refresh_token never lock out.
+  // Stash the previous access token hash with a short grace window for in-flight requests.
+  const updated = sqlite
     .prepare(
       `UPDATE oauth_tokens
-       SET access_token_hash = ?, refresh_token_hash = ?, scope = ?, access_expires_at = ?, refresh_expires_at = ?, last_used_at = ?
+       SET prev_access_token_hash = access_token_hash,
+           prev_access_expires_at = ?,
+           access_token_hash = ?,
+           scope = ?,
+           access_expires_at = ?,
+           refresh_expires_at = ?,
+           last_used_at = ?
        WHERE id = ? AND refresh_token_hash = ? AND revoked_at IS NULL`
     )
     .run(
+      now + OAUTH_PREV_ACCESS_GRACE_MS,
       hashApiToken(nextAccessToken),
-      hashApiToken(nextRefreshToken),
       nextScope,
       now + OAUTH_ACCESS_TTL_MS,
       now + OAUTH_REFRESH_TTL_MS,
@@ -655,10 +669,10 @@ export function refreshOAuthToken(input: {
       refreshHash
     );
 
-  if (rotated.changes !== 1) {
+  if (updated.changes !== 1) {
     throw new OAuthError(
       "invalid_grant",
-      "Refresh token rotation failed or already rotated.",
+      "Refresh token is invalid or revoked.",
       400
     );
   }
@@ -672,7 +686,7 @@ export function refreshOAuthToken(input: {
     access_token: nextAccessToken,
     token_type: "Bearer",
     expires_in: Math.floor(OAUTH_ACCESS_TTL_MS / 1000),
-    refresh_token: nextRefreshToken,
+    refresh_token: keptRefreshToken,
     scope: nextScope,
   };
 }
@@ -688,6 +702,7 @@ export function revokeOAuthToken(rawToken: string): void {
     .where(
       or(
         eq(oauthTokens.accessTokenHash, h),
+        eq(oauthTokens.prevAccessTokenHash, h),
         eq(oauthTokens.refreshTokenHash, h)
       )
     )
@@ -721,7 +736,45 @@ export function verifyOAuthAccessToken(rawToken: string):
     )
     .get();
 
-  if (!row) return null;
+  if (!row) {
+    const prevRow = db
+      .select()
+      .from(oauthTokens)
+      .where(
+        and(
+          eq(oauthTokens.prevAccessTokenHash, tokenHash),
+          isNull(oauthTokens.revokedAt)
+        )
+      )
+      .get();
+
+    if (!prevRow) return null;
+
+    if (prevRow.prevAccessExpiresAt && prevRow.prevAccessExpiresAt >= now) {
+      db.update(oauthTokens)
+        .set({ lastUsedAt: now })
+        .where(eq(oauthTokens.id, prevRow.id))
+        .run();
+
+      const scope: TokenScope = prevRow.scope.includes("mcp:write")
+        ? "write"
+        : "read";
+      return {
+        ok: true,
+        tokenId: prevRow.id,
+        clientId: prevRow.clientId,
+        actor: prevRow.clientName || "oauth-agent",
+        scope,
+      };
+    }
+
+    return {
+      ok: false,
+      expired: true,
+      tokenId: prevRow.id,
+      actor: prevRow.clientName || "oauth-agent",
+    };
+  }
 
   if (row.accessExpiresAt < now) {
     return {
@@ -746,6 +799,74 @@ export function verifyOAuthAccessToken(rawToken: string):
     actor: row.clientName || "oauth-agent",
     scope,
   };
+}
+
+export function listOAuthConnections(): OAuthConnectionDTO[] {
+  const now = Date.now();
+  const db = getDb();
+  const clients = db.select().from(oauthClients).all();
+  const clientMap = new Map(clients.map((c) => [c.clientId, c]));
+  const rows = db.select().from(oauthTokens).all();
+
+  rows.sort(
+    (a, b) => (b.lastUsedAt ?? b.createdAt) - (a.lastUsedAt ?? a.createdAt)
+  );
+
+  return rows.map((row) => {
+    const client = clientMap.get(row.clientId);
+    let status: OAuthConnectionStatus = "active";
+    if (row.revokedAt !== null) {
+      status = "revoked";
+    } else if (row.refreshExpiresAt && row.refreshExpiresAt < now) {
+      status = "refresh_expired";
+    } else if (row.accessExpiresAt < now) {
+      status = "access_expired";
+    }
+
+    return {
+      id: row.id,
+      clientId: row.clientId,
+      clientName: row.clientName || client?.clientName || "MCP Client",
+      authMethod: client?.tokenEndpointAuthMethod || "none",
+      scope: row.scope,
+      resource: row.resource ?? null,
+      status,
+      accessExpiresAt: row.accessExpiresAt,
+      refreshExpiresAt: row.refreshExpiresAt ?? null,
+      revokedAt: row.revokedAt ?? null,
+      lastUsedAt: row.lastUsedAt ?? null,
+      createdAt: row.createdAt,
+    };
+  });
+}
+
+export function revokeOAuthConnection(id: string): boolean {
+  const sqlite = getSqlite();
+  const info = sqlite
+    .prepare(
+      "UPDATE oauth_tokens SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?"
+    )
+    .run(Date.now(), id);
+  return info.changes > 0;
+}
+
+export function deleteOAuthConnection(id: string): boolean {
+  const sqlite = getSqlite();
+  const row = sqlite
+    .prepare("SELECT client_id FROM oauth_tokens WHERE id = ?")
+    .get(id) as { client_id: string } | undefined;
+  if (!row) return false;
+
+  sqlite.prepare("DELETE FROM oauth_tokens WHERE id = ?").run(id);
+  const remaining = sqlite
+    .prepare("SELECT COUNT(*) as cnt FROM oauth_tokens WHERE client_id = ?")
+    .get(row.client_id) as { cnt: number };
+  if (remaining.cnt === 0) {
+    sqlite
+      .prepare("DELETE FROM oauth_clients WHERE client_id = ?")
+      .run(row.client_id);
+  }
+  return true;
 }
 
 export function cleanupExpiredOAuthTokens(): void {

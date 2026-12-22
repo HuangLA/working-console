@@ -195,6 +195,20 @@ export interface CopyBundle {
     enablePassword: string;
     auditHeading: string;
     auditEmpty: string;
+    oauthSection: string;
+    oauthNote: string;
+    oauthEmpty: string;
+    oauthStatusActive: string;
+    oauthStatusAccessExpired: string;
+    oauthStatusRefreshExpired: string;
+    oauthStatusRevoked: string;
+    oauthAuthorizedAt: string;
+    oauthAccessExpires: string;
+    oauthRefreshExpires: string;
+    oauthRevokeBtn: string;
+    oauthDeleteBtn: string;
+    oauthRevokedToast: string;
+    oauthDeletedToast: string;
   };
   statuses: Record<TodoStatus, string>;
   priorities: Record<TodoPriority, string>;
@@ -399,6 +413,21 @@ const zh: CopyBundle = {
     enablePassword: "启用保护",
     auditHeading: "AI Agent 安全审计日志",
     auditEmpty: "暂无外部 Agent API 请求记录",
+    oauthSection: "已授权的 OAuth 应用（Gemini 等）",
+    oauthNote:
+      "展示所有通过标准 OAuth 2.1 绑定到工作台的远程 MCP 客户端。Refresh Token 采用稳定滑动续期（180 天），Access Token 有效期 7 天并保留 5 分钟并发宽限期；可随时一键吊销或清理历史记录。",
+    oauthEmpty: "暂无已授权的 OAuth 应用连接。",
+    oauthStatusActive: "有效",
+    oauthStatusAccessExpired: "等待自动刷新",
+    oauthStatusRefreshExpired: "已过期需重连",
+    oauthStatusRevoked: "已吊销",
+    oauthAuthorizedAt: "授权于",
+    oauthAccessExpires: "Access 到期",
+    oauthRefreshExpires: "Refresh 到期",
+    oauthRevokeBtn: "吊销",
+    oauthDeleteBtn: "删除",
+    oauthRevokedToast: "已吊销该 OAuth 授权",
+    oauthDeletedToast: "已删除该 OAuth 记录",
   },
   statuses: {
     backlog: "待规划",
@@ -616,6 +645,21 @@ const en: CopyBundle = {
     enablePassword: "Enable",
     auditHeading: "Agent Security Audit Log",
     auditEmpty: "No external agent requests recorded yet",
+    oauthSection: "Authorized OAuth Apps (Gemini, etc.)",
+    oauthNote:
+      "Lists all remote MCP clients connected via OAuth 2.1. Refresh tokens stay stable with a 180-day sliding TTL, and access tokens last 7 days with a 5-minute grace window for concurrent refreshes.",
+    oauthEmpty: "No authorized OAuth app connections yet.",
+    oauthStatusActive: "Active",
+    oauthStatusAccessExpired: "Awaiting Refresh",
+    oauthStatusRefreshExpired: "Expired",
+    oauthStatusRevoked: "Revoked",
+    oauthAuthorizedAt: "Authorized",
+    oauthAccessExpires: "Access exp",
+    oauthRefreshExpires: "Refresh exp",
+    oauthRevokeBtn: "Revoke",
+    oauthDeleteBtn: "Delete",
+    oauthRevokedToast: "OAuth connection revoked",
+    oauthDeletedToast: "OAuth connection deleted",
   },
   statuses: {
     backlog: "Backlog",

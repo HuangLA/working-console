@@ -1,10 +1,13 @@
 import { NextResponse } from "next/server";
+import { recordAgentAudit } from "@/lib/console-service";
 import {
   exchangeAuthorizationCode,
+  getOAuthClient,
   OAuthError,
   oauthNoStoreHeaders,
   refreshOAuthToken,
 } from "@/lib/oauth";
+import { getClientIp } from "@/lib/rate-limit";
 
 async function parseTokenParams(
   request: Request
@@ -88,6 +91,8 @@ export async function POST(request: Request) {
   const clientId = basic.clientId || params.client_id || null;
   const clientSecret = basic.clientSecret || params.client_secret || null;
   const grantType = (params.grant_type || "").trim();
+  const clientIp = getClientIp(request);
+  const actorName = (clientId ? getOAuthClient(clientId)?.clientName : null) || "oauth";
 
   try {
     if (grantType === "authorization_code") {
@@ -96,6 +101,14 @@ export async function POST(request: Request) {
       const codeVerifier = params.code_verifier || "";
 
       if (!code || !redirectUri || !codeVerifier) {
+        recordAgentAudit({
+          tokenId: null,
+          actor: actorName,
+          method: "OAUTH",
+          target: "oauth:code_failed:invalid_request",
+          clientIp,
+          statusCode: 400,
+        });
         return NextResponse.json(
           {
             error: "invalid_request",
@@ -113,12 +126,28 @@ export async function POST(request: Request) {
         clientSecret,
         codeVerifier,
       });
+      recordAgentAudit({
+        tokenId: null,
+        actor: actorName,
+        method: "OAUTH",
+        target: "oauth:code_exchange",
+        clientIp,
+        statusCode: 200,
+      });
       return NextResponse.json(tokenPayload, { status: 200, headers });
     }
 
     if (grantType === "refresh_token") {
       const refreshToken = params.refresh_token || "";
       if (!refreshToken) {
+        recordAgentAudit({
+          tokenId: null,
+          actor: actorName,
+          method: "OAUTH",
+          target: "oauth:refresh_failed:invalid_request",
+          clientIp,
+          statusCode: 400,
+        });
         return NextResponse.json(
           {
             error: "invalid_request",
@@ -134,9 +163,25 @@ export async function POST(request: Request) {
         clientSecret,
         scope: params.scope || null,
       });
+      recordAgentAudit({
+        tokenId: null,
+        actor: actorName,
+        method: "OAUTH",
+        target: "oauth:refresh_token",
+        clientIp,
+        statusCode: 200,
+      });
       return NextResponse.json(tokenPayload, { status: 200, headers });
     }
 
+    recordAgentAudit({
+      tokenId: null,
+      actor: actorName,
+      method: "OAUTH",
+      target: "oauth:unsupported_grant_type",
+      clientIp,
+      statusCode: 400,
+    });
     return NextResponse.json(
       {
         error: "unsupported_grant_type",
@@ -146,11 +191,33 @@ export async function POST(request: Request) {
     );
   } catch (err) {
     if (err instanceof OAuthError) {
+      const prefix =
+        grantType === "refresh_token"
+          ? "oauth:refresh_failed"
+          : grantType === "authorization_code"
+            ? "oauth:code_failed"
+            : "oauth:error";
+      recordAgentAudit({
+        tokenId: null,
+        actor: actorName,
+        method: "OAUTH",
+        target: `${prefix}:${err.code}`,
+        clientIp,
+        statusCode: err.status,
+      });
       return NextResponse.json(
         { error: err.code, error_description: err.message },
         { status: err.status, headers }
       );
     }
+    recordAgentAudit({
+      tokenId: null,
+      actor: actorName,
+      method: "OAUTH",
+      target: "oauth:server_error",
+      clientIp,
+      statusCode: 500,
+    });
     return NextResponse.json(
       {
         error: "server_error",

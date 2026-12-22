@@ -9,9 +9,11 @@ import {
   ChevronDown,
   Copy,
   KeyRound,
+  Link2,
   Lock,
   Play,
   Plus,
+  ShieldBan,
   ShieldCheck,
   Terminal,
   Trash2,
@@ -27,6 +29,8 @@ import type {
   AgentAuditLogDTO,
   ApiTokenDTO,
   Locale,
+  OAuthConnectionDTO,
+  OAuthConnectionStatus,
   TokenScope,
 } from "@/types/console";
 import { useToast } from "../ui/toast";
@@ -51,6 +55,9 @@ export function AgentBridgeView({
   const { toast } = useToast();
   const [origin, setOrigin] = useState("https://your-nas-domain.com");
   const [tokens, setTokens] = useState<ApiTokenDTO[]>([]);
+  const [oauthConnections, setOauthConnections] = useState<
+    OAuthConnectionDTO[]
+  >([]);
   const [auditLogs, setAuditLogs] = useState<AgentAuditLogDTO[]>([]);
   const [tokenName, setTokenName] = useState("");
   const [agentName, setAgentName] = useState("");
@@ -77,12 +84,14 @@ export function AgentBridgeView({
       setOrigin(window.location.origin);
     }
     fetchTokens();
+    fetchOAuthConnections();
     fetchAuditLogs();
   }, []);
 
   useEffect(() => {
     if (refreshTick && refreshTick > 0) {
       fetchTokens();
+      fetchOAuthConnections();
       fetchAuditLogs();
     }
   }, [refreshTick]);
@@ -92,6 +101,37 @@ export function AgentBridgeView({
     const json = (await res.json()) as { ok?: boolean; data?: ApiTokenDTO[] };
     if (json.ok && json.data) {
       setTokens(json.data);
+    }
+  }
+
+  async function fetchOAuthConnections() {
+    const res = await fetch("/api/v1/oauth-connections", { cache: "no-store" });
+    const json = (await res.json()) as {
+      ok?: boolean;
+      data?: OAuthConnectionDTO[];
+    };
+    if (json.ok && json.data) {
+      setOauthConnections(json.data);
+    }
+  }
+
+  async function handleRevokeOAuth(id: string) {
+    const res = await fetch(`/api/v1/oauth-connections/${id}`, {
+      method: "PATCH",
+    });
+    if (res.ok) {
+      toast(copy.agents.oauthRevokedToast, "info");
+      fetchOAuthConnections();
+    }
+  }
+
+  async function handleDeleteOAuth(id: string) {
+    const res = await fetch(`/api/v1/oauth-connections/${id}`, {
+      method: "DELETE",
+    });
+    if (res.ok) {
+      toast(copy.agents.oauthDeletedToast, "info");
+      fetchOAuthConnections();
     }
   }
 
@@ -432,6 +472,126 @@ curl -s -X POST "${origin}/api/v1/ideas" \\
                 </button>
               </div>
             ))
+          )}
+        </div>
+      </section>
+
+      {/* 1.5 Authorized OAuth Apps (Gemini, etc.) */}
+      <section className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-elevated)] p-5">
+        <div className="mb-1 flex items-center gap-2">
+          <Link2 className="h-4 w-4 text-[var(--text-secondary)]" />
+          <h2 className="text-sm font-medium text-[var(--text-primary)]">
+            {t.oauthSection}
+          </h2>
+          {oauthConnections.length > 0 && (
+            <span className="font-mono-meta rounded-full border border-[var(--border-hairline)] bg-[var(--bg-sidebar)] px-2 py-0.5 text-[10px] text-[var(--text-secondary)]">
+              {oauthConnections.length}
+            </span>
+          )}
+        </div>
+        <p className="mb-4 text-xs text-[var(--text-muted)]">{t.oauthNote}</p>
+
+        <div className="divide-y divide-[var(--border-hairline)] rounded-md border border-[var(--border-hairline)]">
+          {oauthConnections.length === 0 ? (
+            <p className="p-3 text-xs text-[var(--text-muted)]">
+              {t.oauthEmpty}
+            </p>
+          ) : (
+            oauthConnections.map((conn) => {
+              const statusMeta: Record<
+                OAuthConnectionStatus,
+                { label: string; cls: string }
+              > = {
+                active: {
+                  label: t.oauthStatusActive,
+                  cls: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+                },
+                access_expired: {
+                  label: t.oauthStatusAccessExpired,
+                  cls: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+                },
+                refresh_expired: {
+                  label: t.oauthStatusRefreshExpired,
+                  cls: "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300",
+                },
+                revoked: {
+                  label: t.oauthStatusRevoked,
+                  cls: "border-[var(--border-hairline)] bg-[var(--bg-sidebar)] text-[var(--text-muted)]",
+                },
+              };
+              const sm = statusMeta[conn.status];
+              const isWrite = conn.scope.includes("mcp:write");
+
+              return (
+                <div
+                  key={conn.id}
+                  className="flex flex-col gap-2 px-3.5 py-2.5 text-xs sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-medium text-[var(--text-primary)]">
+                        {conn.clientName}
+                      </span>
+                      <span
+                        className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${sm.cls}`}
+                      >
+                        {sm.label}
+                      </span>
+                      <span className="font-mono-meta rounded border border-[var(--border-hairline)] bg-[var(--bg-sidebar)] px-1.5 py-0.5 text-[10px] text-[var(--text-secondary)]">
+                        {isWrite ? "WRITE" : "READ"}
+                      </span>
+                      <span className="font-mono-meta text-[10px] text-[var(--text-muted)]">
+                        {conn.authMethod}
+                      </span>
+                    </div>
+                    <div className="font-mono-meta mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-[11px] text-[var(--text-muted)]">
+                      <span>
+                        {t.oauthAuthorizedAt}{" "}
+                        {formatDateTime(conn.createdAt, locale)}
+                      </span>
+                      <span>
+                        ·{" "}
+                        {conn.lastUsedAt
+                          ? `${t.lastUsed} ${formatDateTime(conn.lastUsedAt, locale)}`
+                          : t.neverUsed}
+                      </span>
+                      <span>
+                        · {t.oauthAccessExpires}{" "}
+                        {formatDateTime(conn.accessExpiresAt, locale)}
+                      </span>
+                      {conn.refreshExpiresAt && (
+                        <span>
+                          · {t.oauthRefreshExpires}{" "}
+                          {formatDateTime(conn.refreshExpiresAt, locale)}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1">
+                    {conn.status !== "revoked" && (
+                      <button
+                        type="button"
+                        onClick={() => handleRevokeOAuth(conn.id)}
+                        className="btn-secondary inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] text-[var(--text-secondary)] hover:text-amber-600 dark:hover:text-amber-400"
+                        title={t.oauthRevokeBtn}
+                      >
+                        <ShieldBan className="h-3 w-3" />
+                        <span>{t.oauthRevokeBtn}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteOAuth(conn.id)}
+                      className="rounded p-1.5 text-[var(--text-muted)] transition hover:text-rose-500"
+                      title={t.oauthDeleteBtn}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+              );
+            })
           )}
         </div>
       </section>
