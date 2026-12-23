@@ -517,26 +517,32 @@ export function DurationPicker({
                   <Minus className="h-3.5 w-3.5" />
                 </button>
 
-                <div className="flex items-baseline justify-center gap-1.5">
+                <div className="flex items-center justify-center gap-2">
                   <RollingNumber
                     value={previewValue}
                     compact={compact}
                     className="text-[var(--text-primary)]"
                   />
-                  <AnimatePresence mode="popLayout" initial={false}>
-                    <motion.span
-                      key={previewUnit}
-                      initial={{ opacity: 0, y: 8, filter: "blur(2px)" }}
-                      animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-                      exit={{ opacity: 0, y: -8, filter: "blur(2px)" }}
-                      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                      className={`inline-block font-medium text-[var(--text-muted)] ${
-                        compact ? "text-xs" : "text-sm"
-                      }`}
-                    >
-                      {isZh ? cfg.zhLabel : cfg.enLabel}
-                    </motion.span>
-                  </AnimatePresence>
+                  <span
+                    className={`inline-flex items-center leading-none ${
+                      compact ? "translate-y-[2.5px]" : "translate-y-[4px]"
+                    }`}
+                  >
+                    <AnimatePresence mode="wait" initial={false}>
+                      <motion.span
+                        key={previewUnit}
+                        initial={{ opacity: 0, y: 6, filter: "blur(2px)" }}
+                        animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+                        exit={{ opacity: 0, y: -6, filter: "blur(2px)" }}
+                        transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+                        className={`inline-block leading-none font-medium text-[var(--text-muted)] ${
+                          compact ? "text-xs" : "text-sm"
+                        }`}
+                      >
+                        {isZh ? cfg.zhLabel : cfg.enLabel}
+                      </motion.span>
+                    </AnimatePresence>
+                  </span>
                 </div>
 
                 <button
