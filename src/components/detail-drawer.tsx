@@ -27,6 +27,7 @@ import {
   STATUS_META,
 } from "@/lib/utils";
 import type {
+  EstimatedDurationUnit,
   IdeaDTO,
   Locale,
   ProjectDTO,
@@ -37,6 +38,7 @@ import type {
   TodoStatus,
 } from "@/types/console";
 import { SourceBadge } from "./ui/badges";
+import { DurationPicker } from "./ui/duration-picker";
 import { MonthCalendarPicker, YearCalendarPicker } from "./ui/period-picker";
 import { useToast } from "./ui/toast";
 
@@ -60,6 +62,8 @@ interface DetailDrawerProps {
       dueTime: string | null;
       periodType: TodoPeriodType;
       periodKey: string | null;
+      estimatedDurationValue: number | null;
+      estimatedDurationUnit: EstimatedDurationUnit | null;
       isToday: boolean;
       subtasks: Subtask[];
     }>
@@ -744,6 +748,22 @@ export function DetailDrawer({
                       />
                     )}
                   </div>
+
+                  {/* Estimated Duration (main tasks only; hidden for year goals) */}
+                  {selectedTodo.periodType !== "year" && (
+                    <DurationPicker
+                      locale={locale}
+                      value={selectedTodo.estimatedDurationValue ?? null}
+                      unit={selectedTodo.estimatedDurationUnit ?? null}
+                      layoutIdPrefix="drawer-duration"
+                      onCommit={(nextVal, nextUnit) => {
+                        void onUpdateTodo(selectedTodo.id, {
+                          estimatedDurationValue: nextVal,
+                          estimatedDurationUnit: nextUnit,
+                        });
+                      }}
+                    />
+                  )}
 
                   {/* Progress Slider */}
                   <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-sidebar)] p-3">

@@ -4,8 +4,10 @@ import React, { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Calendar, CheckSquare, Clock, Lightbulb, Sparkles, X } from "lucide-react";
 import { getLocalTodayStr, getQuickDatePresets } from "@/lib/utils";
+import { DurationPicker } from "./ui/duration-picker";
 import { MonthCalendarPicker, YearCalendarPicker } from "./ui/period-picker";
 import type {
+  EstimatedDurationUnit,
   Locale,
   ProjectDTO,
   TodoPeriodType,
@@ -35,6 +37,8 @@ interface QuickCaptureModalProps {
     dueTime: string | null;
     periodType: TodoPeriodType;
     periodKey: string | null;
+    estimatedDurationValue: number | null;
+    estimatedDurationUnit: EstimatedDurationUnit | null;
     isToday: boolean;
     tags: string[];
   }) => Promise<void>;
@@ -63,6 +67,11 @@ export function QuickCaptureModal({
   const [dueTime, setDueTime] = useState<string>("");
   const [monthKey, setMonthKey] = useState<string>(todayStr.slice(0, 7));
   const [yearKey, setYearKey] = useState<string>(todayStr.slice(0, 4));
+  const [estimatedDurationValue, setEstimatedDurationValue] = useState<
+    number | null
+  >(null);
+  const [estimatedDurationUnit, setEstimatedDurationUnit] =
+    useState<EstimatedDurationUnit | null>(null);
   const [isToday, setIsToday] = useState(true);
   const [pinned, setPinned] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -95,6 +104,8 @@ export function QuickCaptureModal({
       setDueTime("");
       setMonthKey(today.slice(0, 7));
       setYearKey(today.slice(0, 4));
+      setEstimatedDurationValue(null);
+      setEstimatedDurationUnit(null);
       setIsToday((initialDate ?? today) === today);
       setPinned(false);
     }
@@ -137,6 +148,10 @@ export function QuickCaptureModal({
           dueTime: periodType === "day" && dueTime ? dueTime : null,
           periodType,
           periodKey: resolvedPeriodKey,
+          estimatedDurationValue:
+            periodType === "year" ? null : estimatedDurationValue,
+          estimatedDurationUnit:
+            periodType === "year" ? null : estimatedDurationUnit,
           isToday: periodType === "day" ? isToday : false,
           tags,
         });
@@ -401,6 +416,20 @@ export function QuickCaptureModal({
                     />
                   )}
                 </div>
+              )}
+
+              {mode === "todo" && periodType !== "year" && (
+                <DurationPicker
+                  compact
+                  locale={locale}
+                  value={estimatedDurationValue}
+                  unit={estimatedDurationUnit}
+                  layoutIdPrefix="capture-duration"
+                  onCommit={(nextVal, nextUnit) => {
+                    setEstimatedDurationValue(nextVal);
+                    setEstimatedDurationUnit(nextUnit);
+                  }}
+                />
               )}
 
               <input

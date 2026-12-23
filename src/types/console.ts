@@ -3,6 +3,7 @@ export type TokenScope = "read" | "write";
 export type TodoStatus = "backlog" | "todo" | "in_progress" | "blocked" | "done";
 export type TodoPriority = "urgent" | "high" | "medium" | "low";
 export type TodoPeriodType = "day" | "month" | "year";
+export type EstimatedDurationUnit = "minute" | "hour" | "day" | "week" | "month";
 export type IdeaStatus = "inbox" | "promoted" | "archived";
 export type NavTab =
   | "today"
@@ -71,6 +72,8 @@ export interface TodoDTO {
   dueTime: string | null;
   periodType: TodoPeriodType;
   periodKey: string | null;
+  estimatedDurationValue: number | null;
+  estimatedDurationUnit: EstimatedDurationUnit | null;
   isToday: boolean;
   tags: string[];
   subtasks: Subtask[];

@@ -14,6 +14,29 @@ export const todoPrioritySchema = z.enum(["urgent", "high", "medium", "low"]);
 
 export const todoPeriodTypeSchema = z.enum(["day", "month", "year"]);
 
+export const estimatedDurationUnitSchema = z.enum([
+  "minute",
+  "hour",
+  "day",
+  "week",
+  "month",
+]);
+
+const optionalDurationValueSchema = z
+  .number()
+  .int()
+  .min(0)
+  .max(999)
+  .transform((v) => (v === 0 ? null : v))
+  .nullable()
+  .optional();
+
+const optionalDurationUnitSchema = z
+  .union([z.literal(""), estimatedDurationUnitSchema])
+  .transform((v) => (v === "" ? null : v))
+  .nullable()
+  .optional();
+
 export const ideaStatusSchema = z.enum(["inbox", "promoted", "archived"]);
 
 const optionalDateSchema = z
@@ -109,6 +132,8 @@ export const createTodoSchema = z.object({
   dueTime: optionalTimeSchema.default(null),
   periodType: todoPeriodTypeSchema.optional().default("day"),
   periodKey: optionalPeriodKeySchema.default(null),
+  estimatedDurationValue: optionalDurationValueSchema.default(null),
+  estimatedDurationUnit: optionalDurationUnitSchema.default(null),
   isToday: z.boolean().optional().default(false),
   tags: z.array(z.string().trim().min(1).max(40)).max(20).optional().default([]),
   subtasks: z.array(subtaskSchema).max(50).optional().default([]),
@@ -126,6 +151,8 @@ export const updateTodoSchema = z.object({
   dueTime: optionalTimeSchema,
   periodType: todoPeriodTypeSchema.optional(),
   periodKey: optionalPeriodKeySchema,
+  estimatedDurationValue: optionalDurationValueSchema,
+  estimatedDurationUnit: optionalDurationUnitSchema,
   isToday: z.boolean().optional(),
   tags: z.array(z.string().trim().min(1).max(40)).max(20).optional(),
   subtasks: z.array(subtaskSchema).max(50).optional(),

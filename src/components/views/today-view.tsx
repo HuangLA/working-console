@@ -43,6 +43,7 @@ import type {
   TodoPriority,
 } from "@/types/console";
 import { PriorityBadge, SourceBadge, StatusBadge } from "../ui/badges";
+import { EstimatedDurationBadge } from "../ui/duration-badge";
 import { InlineSubtasksPanel, SubtaskCountBadge } from "../ui/subtask-badge";
 
 interface TodayViewProps {
@@ -460,6 +461,7 @@ export function TodayView({
                               expanded={expandedIds.has(`od-${item.id}`)}
                               onToggleExpand={() => toggleExpand(`od-${item.id}`)}
                             />
+                            <EstimatedDurationBadge todo={item} locale={locale} />
                           </div>
                         </div>
                         <button
@@ -589,6 +591,7 @@ export function TodayView({
                             expanded={isExpanded}
                             onToggleExpand={() => toggleExpand(todo.id)}
                           />
+                          <EstimatedDurationBadge todo={todo} locale={locale} />
                           <SourceBadge source={todo.source} />
                           {proj && (
                             <span className="hidden items-center gap-1 text-[11px] text-[var(--text-muted)] sm:inline-flex">
@@ -854,6 +857,7 @@ export function TodayView({
                               expanded={isExp}
                               onToggleExpand={() => toggleExpand(wkKey)}
                             />
+                            <EstimatedDurationBadge todo={item} locale={locale} />
                           </div>
                           {shownSubs.length > 0 && (
                             <InlineSubtasksPanel
@@ -1035,6 +1039,7 @@ export function TodayView({
                                 expanded={isExp}
                                 onToggleExpand={() => toggleExpand(moKey)}
                               />
+                              <EstimatedDurationBadge todo={item} locale={locale} />
                             </div>
                             {shownSubs.length > 0 && (
                               <InlineSubtasksPanel

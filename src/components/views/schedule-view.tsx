@@ -38,6 +38,7 @@ import type {
   TodoPriority,
 } from "@/types/console";
 import { SourceBadge } from "../ui/badges";
+import { EstimatedDurationBadge } from "../ui/duration-badge";
 import { MonthCalendarPicker, YearCalendarPicker } from "../ui/period-picker";
 import { InlineSubtasksPanel, SubtaskCountBadge } from "../ui/subtask-badge";
 
@@ -568,6 +569,7 @@ export function ScheduleView({
                                     expanded={isOdExp}
                                     onToggleExpand={() => toggleExpand(odKey)}
                                   />
+                                  <EstimatedDurationBadge todo={item} locale={locale} />
                                 </div>
                               </div>
                               <button
@@ -677,6 +679,7 @@ export function ScheduleView({
                           {timedDayTodos.map((todo) => (
                             <ScheduleRow
                               key={todo.id}
+                              locale={locale}
                               todo={todo}
                               dateStr={selectedDate}
                               todayStr={todayStr}
@@ -711,6 +714,7 @@ export function ScheduleView({
                           {untimedDayTodos.map((todo) => (
                             <ScheduleRow
                               key={todo.id}
+                              locale={locale}
                               todo={todo}
                               dateStr={selectedDate}
                               todayStr={todayStr}
@@ -739,6 +743,7 @@ export function ScheduleView({
               {/* Right Context Rail: Month & Year Goals */}
               <div className="space-y-4 lg:col-span-4">
                 <GoalCard
+                  locale={locale}
                   title={`${t.monthGoalsTitle} · ${activeMonthKey}`}
                   goals={monthGoals}
                   emptyText={t.emptyGoals}
@@ -748,6 +753,7 @@ export function ScheduleView({
                   openLabel={t.monthMode}
                 />
                 <GoalCard
+                  locale={locale}
                   title={`${t.yearGoalsTitle} · ${activeYearKey}`}
                   goals={yearGoals}
                   emptyText={t.emptyGoals}
@@ -805,6 +811,7 @@ export function ScheduleView({
                   {monthGoals.map((goal) => (
                     <ScheduleRow
                       key={goal.id}
+                      locale={locale}
                       todo={goal}
                       todayStr={todayStr}
                       expanded={expandedIds.has(`mg-${goal.id}`)}
@@ -999,6 +1006,7 @@ export function ScheduleView({
                     currentDayTodos.map((item) => (
                       <ScheduleRow
                         key={item.id}
+                        locale={locale}
                         todo={item}
                         dateStr={selectedDate}
                         todayStr={todayStr}
@@ -1069,6 +1077,7 @@ export function ScheduleView({
                   {yearGoals.map((goal) => (
                     <ScheduleRow
                       key={goal.id}
+                      locale={locale}
                       todo={goal}
                       todayStr={todayStr}
                       expanded={expandedIds.has(`yg-${goal.id}`)}
@@ -1201,6 +1210,7 @@ export function ScheduleView({
 }
 
 function ScheduleRow({
+  locale,
   todo,
   dateStr,
   todayStr,
@@ -1212,6 +1222,7 @@ function ScheduleRow({
   onToggle,
   onToggleSubtask,
 }: {
+  locale: Locale;
   todo: TodoDTO;
   dateStr?: string;
   todayStr: string;
@@ -1267,6 +1278,7 @@ function ScheduleRow({
             expanded={expanded}
             onToggleExpand={onToggleExpand}
           />
+          <EstimatedDurationBadge todo={todo} locale={locale} />
           <SourceBadge source={todo.source} />
           {project && (
             <span className="hidden items-center gap-1.5 text-[11px] text-[var(--text-muted)] sm:inline-flex">
@@ -1304,6 +1316,7 @@ function ScheduleRow({
 }
 
 function GoalCard({
+  locale,
   title,
   goals,
   emptyText,
@@ -1312,6 +1325,7 @@ function GoalCard({
   onOpenHorizon,
   openLabel,
 }: {
+  locale: Locale;
   title: string;
   goals: TodoDTO[];
   emptyText: string;
@@ -1366,6 +1380,7 @@ function GoalCard({
                 >
                   {g.title}
                 </button>
+                <EstimatedDurationBadge todo={g} locale={locale} />
               </div>
             );
           })}

@@ -75,6 +75,8 @@ function bootstrapSchema(sqlite: Database.Database): void {
       due_time TEXT,
       period_type TEXT NOT NULL DEFAULT 'day',
       period_key TEXT,
+      estimated_duration_value INTEGER,
+      estimated_duration_unit TEXT,
       is_today INTEGER NOT NULL DEFAULT 0,
       tags TEXT NOT NULL DEFAULT '[]',
       subtasks TEXT NOT NULL DEFAULT '[]',
@@ -200,6 +202,8 @@ function bootstrapSchema(sqlite: Database.Database): void {
     "TEXT NOT NULL DEFAULT 'day'"
   );
   ensureColumn(sqlite, "todos", "period_key", "TEXT");
+  ensureColumn(sqlite, "todos", "estimated_duration_value", "INTEGER");
+  ensureColumn(sqlite, "todos", "estimated_duration_unit", "TEXT");
   ensureColumn(sqlite, "todos", "sort_order", "INTEGER NOT NULL DEFAULT 0");
   ensureColumn(sqlite, "oauth_tokens", "prev_access_token_hash", "TEXT");
   ensureColumn(sqlite, "oauth_tokens", "prev_access_expires_at", "INTEGER");

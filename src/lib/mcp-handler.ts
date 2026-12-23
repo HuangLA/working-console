@@ -304,6 +304,19 @@ export const MCP_TOOLS = [
           type: "string",
           description: "YYYY-MM-DD, YYYY-MM, or YYYY",
         },
+        estimatedDurationValue: {
+          type: "integer",
+          minimum: 0,
+          maximum: 999,
+          description:
+            "Optional estimated duration numeric value for the main task (not supported for year goals); pass 0 to clear",
+        },
+        estimatedDurationUnit: {
+          type: "string",
+          enum: ["minute", "hour", "day", "week", "month", ""],
+          description:
+            "Optional estimated duration unit (minute, hour, day, week, month); pass '' (empty string) to clear",
+        },
         tags: { type: "array", items: { type: "string" } },
         subtasks: SUBTASKS_SCHEMA,
         source: { type: "string" },
@@ -382,6 +395,19 @@ export const MCP_TOOLS = [
         periodKey: {
           type: "string",
           description: "YYYY-MM-DD, YYYY-MM, or YYYY; pass '' to clear",
+        },
+        estimatedDurationValue: {
+          type: "integer",
+          minimum: 0,
+          maximum: 999,
+          description:
+            "Optional estimated duration numeric value for the main task (ignored/cleared for year goals); pass 0 to clear",
+        },
+        estimatedDurationUnit: {
+          type: "string",
+          enum: ["minute", "hour", "day", "week", "month", ""],
+          description:
+            "Optional estimated duration unit (minute, hour, day, week, month); pass '' (empty string) to clear",
         },
         isToday: { type: "boolean" },
         tags: { type: "array", items: { type: "string" } },

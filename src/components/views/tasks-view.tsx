@@ -16,12 +16,14 @@ import type { CopyBundle } from "@/lib/i18n";
 import { getSubtaskStats } from "@/lib/subtask-schedule";
 import { getLocalTodayStr, STATUS_META } from "@/lib/utils";
 import type {
+  Locale,
   ProjectDTO,
   TodoDTO,
   TodoPriority,
   TodoStatus,
 } from "@/types/console";
 import { PriorityBadge, SourceBadge, StatusBadge } from "../ui/badges";
+import { EstimatedDurationBadge } from "../ui/duration-badge";
 import { InlineSubtasksPanel, SubtaskCountBadge } from "../ui/subtask-badge";
 
 export type TaskSortKey =
@@ -40,6 +42,7 @@ export interface ReorderItemInput {
 
 interface TasksViewProps {
   copy: CopyBundle;
+  locale: Locale;
   todos: TodoDTO[];
   projects: ProjectDTO[];
   initialProjectFilter?: string;
@@ -147,6 +150,7 @@ function buildReorderDiff(
 
 export function TasksView({
   copy,
+  locale,
   todos,
   projects,
   initialProjectFilter = "all",
@@ -708,6 +712,7 @@ export function TasksView({
                             expanded={expandedIds.has(todo.id)}
                             onToggleExpand={() => toggleExpand(todo.id)}
                           />
+                          <EstimatedDurationBadge todo={todo} locale={locale} />
                           <SourceBadge source={todo.source} />
                           {dateTag && (
                             <span
@@ -946,6 +951,7 @@ export function TasksView({
                                 todo={todo}
                                 todayStr={todayStr}
                               />
+                              <EstimatedDurationBadge todo={todo} locale={locale} />
                               <SourceBadge source={todo.source} />
                               {(todo.dueDate ||
                                 todo.periodKey ||

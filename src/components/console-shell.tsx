@@ -23,6 +23,7 @@ import { I18N } from "@/lib/i18n";
 import type {
   ActivityDTO,
   ConsoleBootstrapPayload,
+  EstimatedDurationUnit,
   IdeaDTO,
   Locale,
   NavTab,
@@ -264,6 +265,8 @@ export function ConsoleShell({
     dueTime: string | null;
     periodType: TodoPeriodType;
     periodKey: string | null;
+    estimatedDurationValue?: number | null;
+    estimatedDurationUnit?: EstimatedDurationUnit | null;
     isToday: boolean;
     tags: string[];
   }) {
@@ -291,6 +294,8 @@ export function ConsoleShell({
       dueTime: string | null;
       periodType: TodoPeriodType;
       periodKey: string | null;
+      estimatedDurationValue: number | null;
+      estimatedDurationUnit: EstimatedDurationUnit | null;
       isToday: boolean;
       subtasks: Subtask[];
     }>
@@ -864,6 +869,7 @@ export function ConsoleShell({
               {activeTab === "tasks" && (
                 <TasksView
                   copy={copy}
+                  locale={locale}
                   todos={todos}
                   projects={projects}
                   initialProjectFilter={taskProjectFilter}

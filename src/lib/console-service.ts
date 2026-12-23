@@ -22,6 +22,7 @@ import type {
   ActivityDTO,
   AgentAuditLogDTO,
   ApiTokenDTO,
+  EstimatedDurationUnit,
   IdeaDTO,
   IdeaStatus,
   ProjectDTO,
@@ -94,6 +95,32 @@ function normalizePeriodFields(input: {
   };
 }
 
+function normalizeEstimatedDuration(
+  value: number | null | undefined,
+  unit: EstimatedDurationUnit | null | undefined,
+  periodType: TodoPeriodType
+): {
+  estimatedDurationValue: number | null;
+  estimatedDurationUnit: EstimatedDurationUnit | null;
+} {
+  if (periodType === "year") {
+    return {
+      estimatedDurationValue: null,
+      estimatedDurationUnit: null,
+    };
+  }
+  if (value != null && value > 0 && unit) {
+    return {
+      estimatedDurationValue: Math.round(value),
+      estimatedDurationUnit: unit,
+    };
+  }
+  return {
+    estimatedDurationValue: null,
+    estimatedDurationUnit: null,
+  };
+}
+
 function genId(prefix: string): string {
   return `${prefix}_${crypto.randomBytes(6).toString("hex")}`;
 }
@@ -138,6 +165,9 @@ function mapTodoRow(
     dueTime: row.dueTime ?? null,
     periodType: ((row.periodType as TodoPeriodType) || "day"),
     periodKey: row.periodKey ?? row.dueDate ?? null,
+    estimatedDurationValue: row.estimatedDurationValue ?? null,
+    estimatedDurationUnit:
+      (row.estimatedDurationUnit as EstimatedDurationUnit | null) ?? null,
     isToday: Boolean(row.isToday),
     tags: safeJsonArray<string>(row.tags, []),
     subtasks: safeJsonArray<Subtask>(row.subtasks, []).map((s) => {
@@ -601,6 +631,8 @@ export function createTodo(
     dueTime?: string | null;
     periodType?: TodoPeriodType;
     periodKey?: string | null;
+    estimatedDurationValue?: number | null;
+    estimatedDurationUnit?: EstimatedDurationUnit | null;
     isToday?: boolean;
     tags?: string[];
     subtasks?: Subtask[];
@@ -632,6 +664,12 @@ export function createTodo(
     dueTime: input.dueTime,
   });
 
+  const duration = normalizeEstimatedDuration(
+    input.estimatedDurationValue,
+    input.estimatedDurationUnit,
+    normalized.periodType
+  );
+
   const minRow = getSqlite()
     .prepare("SELECT MIN(sort_order) AS min_order FROM todos")
     .get() as { min_order: number | null } | undefined;
@@ -650,6 +688,8 @@ export function createTodo(
       dueTime: normalized.dueTime,
       periodType: normalized.periodType,
       periodKey: normalized.periodKey,
+      estimatedDurationValue: duration.estimatedDurationValue,
+      estimatedDurationUnit: duration.estimatedDurationUnit,
       isToday: input.isToday ? 1 : 0,
       tags: JSON.stringify(input.tags ?? []),
       subtasks: JSON.stringify(input.subtasks ?? []),
@@ -695,6 +735,8 @@ export function updateTodo(
     dueTime: string | null;
     periodType: TodoPeriodType;
     periodKey: string | null;
+    estimatedDurationValue: number | null;
+    estimatedDurationUnit: EstimatedDurationUnit | null;
     isToday: boolean;
     tags: string[];
     subtasks: Subtask[];
@@ -769,6 +811,24 @@ export function updateTodo(
     dueTime: nextDueTime,
   });
 
+  const durationInputValue =
+    input.estimatedDurationValue !== undefined
+      ? input.estimatedDurationValue
+      : existing.estimatedDurationValue;
+  const durationInputUnit =
+    input.estimatedDurationUnit !== undefined
+      ? input.estimatedDurationUnit
+      : (existing.estimatedDurationUnit as EstimatedDurationUnit | null);
+  const clearingDuration =
+    input.estimatedDurationValue === null || input.estimatedDurationUnit === null;
+  const duration = clearingDuration
+    ? { estimatedDurationValue: null, estimatedDurationUnit: null }
+    : normalizeEstimatedDuration(
+        durationInputValue,
+        durationInputUnit,
+        normalized.periodType
+      );
+
   db.update(todos)
     .set({
       ...(input.title !== undefined ? { title: input.title } : {}),
@@ -783,6 +843,8 @@ export function updateTodo(
       dueTime: normalized.dueTime,
       periodType: normalized.periodType,
       periodKey: normalized.periodKey,
+      estimatedDurationValue: duration.estimatedDurationValue,
+      estimatedDurationUnit: duration.estimatedDurationUnit,
       ...(input.isToday !== undefined
         ? { isToday: input.isToday ? 1 : 0 }
         : {}),

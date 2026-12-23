@@ -38,6 +38,8 @@ export const todos = sqliteTable("todos", {
   dueTime: text("due_time"),
   periodType: text("period_type").notNull().default("day"),
   periodKey: text("period_key"),
+  estimatedDurationValue: integer("estimated_duration_value"),
+  estimatedDurationUnit: text("estimated_duration_unit"),
   isToday: integer("is_today").notNull().default(0),
   tags: text("tags").notNull().default("[]"),
   subtasks: text("subtasks").notNull().default("[]"),
